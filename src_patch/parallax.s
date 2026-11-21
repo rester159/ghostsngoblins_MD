@@ -18,9 +18,12 @@
 | them.
 |
 | Every stage loop's $FF9600 copy (patch_gng.py, ten places) comes here
-| first. It runs after the loop's scroll write on every path (a held frame,
-| glue.s hook_sat_dma, returns there too), so $FF9100/$FF9102 are the scrolls
-| on screen this frame. Outside the parallax the register is
+| first. It runs after the scroll write on every path, and the scroll written
+| is pace.c's fs_sx/fs_sy: the loop's $FF9100/$FF9102, or on a held frame
+| (glue.s hook_sat_dma) the scroll of the sprites still on screen. Reading
+| $FF9100 here put the mountain rows' and every other row's scroll a frame
+| ahead of the held sprites: the tombstones 1-2 px off the ground for that
+| frame while the mountains were on screen. Outside the parallax the register is
 | put back to 0 (one word): the other stages, and stage 1 past PAR_END, scroll
 | as they always did.
 |
@@ -49,9 +52,9 @@ par_9600:
 1:  movem.l %d0-%d3/%a0-%a1,-(%sp)
     lea     0xC00004,%a0
     lea     0xC00000,%a1
-    tst.w   0xFF9102                | plane B's v scroll is 16 - this (the loop just wrote it)
+    tst.w   fs_sy                   | plane B's v scroll is 16 - this (written just now)
     bne.w   8f
-    move.w  0xFF9100,%d0            | the h scroll the loop just wrote: -cam
+    move.w  fs_sx,%d0               | the h scroll written just now: -cam
     neg.w   %d0
     move.w  #PAR_END,%d1
     add.w   %d0,%d1                 | PAR_END - cam
@@ -134,7 +137,7 @@ par_dispoff:
 | The 256-byte upload happens only when the phase changed (w3_phase) and again
 | after anything reloads the stage's tiles: a death and the stage map turn
 | the display off (par_dispoff). Nothing here reads the VDP: the scrolls are
-| the RAM copies the loop has just written (reads are slow and, on real
+| the RAM copy of the scroll just written (fs_sx; reads are slow and, on real
 | hardware, a VSRAM read's upper bits are FIFO leftovers). Where a block meets stalactites or the
 | platforms' slopes in the same tile, that tile keeps its wall still.
 | Cost (cycles, counted): ~300 a frame; ~1800 (4 lines) on the frames the
@@ -147,7 +150,7 @@ w3_wall:
     movem.l %d0-%d1/%a0-%a2,-(%sp)
     lea     0xC00004,%a0
     lea     0xC00000,%a1
-    move.w  0xFF9100,%d0            | cam (the loop just wrote -this)
+    move.w  fs_sx,%d0               | cam (-this was written just now)
     lsr.w   #1,%d0
     andi.w  #15,%d0
     cmp.b   w3_phase,%d0

@@ -1387,6 +1387,14 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     section change takes the reload as before (Open: V0.7.3 reports, 6). Measured: plane B rendered from VRAM equals the old build's
     (after its reload) at every camera position sampled every 5 px, 320 in all, on walks across each change and back; no black frame
     there; bench stages 1-6 and stage 2 co-op and Firebrand: no fault, the same speed.
+119. **Stage 1's tombstones off the ground on held frames** (`parallax.s` `par_9600`, `w3_wall`). Reported on V0.8.6
+    (ROBOT-RANDOM, all Genesis models: "the tombstones shimmering"). Fixed 91 holds the plane B scroll with the sprites on
+    a held frame (pace.c `fs_sx`/`fs_sy`), but the mountain parallax runs after that write and rewrote every row's scroll
+    from `$FF9100`, the camera the held sprites weren't drawn for: while the mountains were on screen (camera x below
+    368) a held frame showed the tombstones 1-2 px off the ground. It now takes the scroll just written (`fs_sx`/`fs_sy`);
+    stage 3's wall phase too. Measured from VRAM at each frame's end (each tombstone piece's x + the h scroll of its
+    line), stage 1 walking right, left and right again for 1,900 frames with throws: 30 of 9,428 pieces off (16 held
+    frames) before, none now. bench stages 1 and 3 x 1P/co-op/Firebrand: no fault, the same speed.
 
 ## Matching (audited)
 
@@ -1524,6 +1532,14 @@ They stay as they are; each note says why.
   picture is shown (no free VRAM to hold both) and a refill under a frame, for a case only a teleport reaches.
 
 ## Open
+
+- **Scrolling stalls in busy stretches** (V0.8.6 report, ROBOT-RANDOM: "worse on the second level"). Walking right
+  with jumps, 1P, 1,200 frames: the camera moves every frame but the picture is held (Fixed 100, `pace.c`) on 146 in
+  stage 1 and 259 in stage 2 (from the river on), then catches up by 2-8 px. A stage loop runs the game's logic in VBlank
+  before its sprite-table DMA and scroll write (stage 1: the update starts at line ~226, Arthur's frame goes up at ~229,
+  the sprite table at ~250, the scroll at ~252-257), and an update takes about a whole frame, so its start drifts late;
+  from line 241 the uploads would run into the picture and the frame is held. Not a pacing rule's fault: the fix is
+  shorter updates (a few % of a frame in 1P) or the uploads before the logic.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never
