@@ -1411,6 +1411,22 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     frames 11, 12, 13 (the stage 6 one stood still before); stages 1 and 5 identical to the last build (slots, Arthur,
     score every 50 frames of a 2,500-frame walk); stage 6 shifts by an update at frame ~65 (it runs at about a frame an
     update), updates a frame over 2,000 frames with three input patterns 0.9925/0.9855, 0.9955/0.9955, 0.991/0.9925.
+121. **Big Men play their own animations** (`patch_gng.py` `install_big_man_edge`: the picker at `$11B822`, the hit's
+    facing swaps at `$11B618` and `$11B624`). Reported on V0.8.6 (cbuosi: "orcs (stage 4) turn right when shooting").
+    The handler's callers number the animations 0 (walk), 2 and 4 (the pauses), 6 (the throw), 8 (the throw down) and
+    10 (hit), and the start table (`$1237E0`) has a facing-right and a facing-left word for each; the picker took the
+    table's byte offset as animation + 2 x facing, half of that, so only the walk was its own. A Big Man on Arthur's
+    floor threw with the long pause of the other facing (facing left: frame `$0F`, the right-facing stand, then
+    `$10`, the crouch) and kept it while it walked on; the throw down showed the stand for 21 frames, then the
+    crouch; the 70-frame pause was the left walk when facing right and the other pause's right frames when facing
+    left; the hit turned its facing round and back around the pick to land on a frame of its facing (a walk frame or
+    the throw). Now 2 x (animation + facing), and the hit keeps its facing. The arcade's, logged in stage 5 (slot
+    27 and 37, the first sprite code and its flip against the facing `+$0E`): the throw `$1F4` in its facing for 9
+    frames, then the walk; the throw down `$1E6` 11, `$1F6` 11, `$1E6` to the end of the 51-frame cycle; the pauses
+    `$1E4` 21, `$1E6` 31, `$1E2` 18 (70) and `$1E4` 21, `$1E6` 79 (100); the hit `$1F2` for 6 frames. The port's now,
+    same places: frames `$16`/`$15` (left/right) 9, then the walk; `$17`, `$18`, `$19` 11, 11, to the cycle's end;
+    `$0C`, `$0D`, `$0E` 21, 31, 18 and `$0F`, `$10` 21, 79; `$1E`/`$1D` for 7. Stage 2's building the same frames
+    (slot 33, both facings). Only the frame shown changes: states, positions and shots are as before.
 
 ## Matching (audited)
 

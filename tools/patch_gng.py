@@ -1166,6 +1166,17 @@ def install_big_man_edge(rom, sym):
     # every hit. Now every stage but the final room, as their hit points.
     expect(rom, 0x11B9DE, bytes.fromhex('0c390001' '00ffc512' '6628'), 'Big Man hit pause stage test')
     put(rom, 0x11B9DE, bytes.fromhex('0c390006' '00ffc512' '6728'))
+    # their animations ($11B822: d0 = the animation, 0 walk, 2 and 4 the pauses, 6 the throw, 8 the throw
+    # down, 10 hit; start table $1237E0, a facing-right and a facing-left word each). The picker took the
+    # table's byte offset as d0 + 2 * side, half of what its callers count in: only the walk was its own,
+    # the throw was a pause of the other facing (and kept on while it walked), the throw down and the
+    # pauses the wrong poses. Now 2 * (d0 + side). The hit ($11B618, $11B624) turned the facing round and
+    # back around its pick to land on a pose of its facing; with the right entry it keeps its facing.
+    expect(rom, 0x11B822, bytes.fromhex('7200122c001802410001d241d041'), 'Big Man animation picker')
+    put(rom, 0x11B822, bytes.fromhex('7201' 'c22c0018' 'd041' 'd040' '4e714e71'))   # moveq #1,d1 / and.b 24(a4),d1 / add.w d1,d0 / add.w d0,d0
+    for a in (0x11B618, 0x11B624):
+        expect(rom, a, bytes.fromhex('0a2c00010018'), 'Big Man hit facing swap')
+        put(rom, a, bytes.fromhex('4e714e714e71'))
     # their shots (shot type 3, pool pass $ACB8; arcade projectile type 3, $FEBE: move, animate, the range test
     # $8F62 only): the port also took one out after 120 frames (+33)
     expect(rom, 0xAD4C, bytes.fromhex('532c00216772'), 'type 3 shot life')
