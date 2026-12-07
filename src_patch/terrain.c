@@ -44,53 +44,14 @@ static s16 tcx, tcy;        /* camera column / row the ring was last written for
  * arcade's screen pointer does (32 screens across, 16 up). The screen and the block are looked up
  * once per 16 and per 2 cells along the write. */
 
-/* a column write: rows tcy - 8 .. tcy + 23 (cut at the buffer's end) of column c */
-static void column(s16 c)
-{
-    s16 r = tcy - 8, end = tcy + 23, cut = (tcy & ~15) + 31;
-    u16 base = (u16)(c & 31) << 5;
-    u16 sx = (u16)c >> 4 & 31;
-    const u8 *scr = 0, *blk = 0, *b = 0;
-    if (end > cut)
-        end = cut;
-    for (; r <= end; r++) {
-        u16 off = base | ((r ^ 15) & 31);
-        if (!scr || !(r & 15)) {
-            u8 sid = w_map[((u16)r >> 4 & 15) << 5 | sx];
-            scr = w_scr + (u16)sid * 64 + ((u16)c >> 1 & 7) * 8;
-            blk = w_blk + w_base[sid] + (c & 1) * 2;
-            b = 0;
-        }
-        if (!b || !(r & 1))
-            b = blk + (u16)scr[(u16)r >> 1 & 7] * 8;
-        RING[off] = b[r & 1];
-        RING[off + 1024] = b[(r & 1) + 4];
-    }
-}
-
-/* a row write: columns tcx - 8 .. tcx + 23 (cut at the buffer's end) of row r */
-static void row(s16 r)
-{
-    s16 c = tcx - 8, end = tcx + 23, cut = (tcx & ~15) + 31;
-    u16 rb = (r ^ 15) & 31;
-    u16 sy = ((u16)r >> 4 & 15) << 5;
-    const u8 *scr = 0, *blk = 0, *b = 0;
-    if (end > cut)
-        end = cut;
-    for (; c <= end; c++) {
-        u16 off = ((u16)(c & 31) << 5) | rb;
-        if (!scr || !(c & 15)) {
-            u8 sid = w_map[sy | ((u16)c >> 4 & 31)];
-            scr = w_scr + (u16)sid * 64 + ((u16)r >> 1 & 7);
-            blk = w_blk + w_base[sid] + (r & 1);
-            b = 0;
-        }
-        if (!b || !(c & 1))
-            b = blk + (u16)scr[((u16)c >> 1 & 7) * 8] * 8;
-        RING[off] = b[(c & 1) * 2];
-        RING[off + 1024] = b[(c & 1) * 2 + 4];
-    }
-}
+/* a column write: rows tcy - 8 .. tcy + 23 (cut at the buffer's end) of column c; a row write:
+ * columns tcx - 8 .. tcx + 23 of row r. Both in speed.s (ter_col, ter_row): per cell, the screen is
+ * looked up at the first cell and every 16th, the block at the first and every other one; the
+ * cell (r, c) goes to RING[(c & 31) << 5 | ((r ^ 15) & 31)], its attribute 1024 bytes on. */
+void ter_col(long c, long tcy, const u8 *map, const u8 *scr, const u8 *blk, const u16 *base);
+void ter_row(long r, long tcx, const u8 *map, const u8 *scr, const u8 *blk, const u16 *base);
+#define column(c) ter_col((c), tcy, w_map, w_scr, w_blk, w_base)
+#define row(r) ter_row((r), tcx, w_map, w_scr, w_blk, w_base)
 
 /* the stage draw: columns C - 1 .. C + 30 */
 void ter_fill(void)

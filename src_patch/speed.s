@@ -668,3 +668,358 @@ pieces8:
     jmp     0x706DC
 8:  swap    %d6
     jmp     0x7064E
+
+| ---------------------------------------------------------------------------
+| The sound driver's YM2612 queue (stage scroll stalls, docs/ACCURACY.md).
+| Every register write the driver makes goes through $11CB5C (d0 = part, d1 =
+| register, d2 = value): take the Z80 bus, put the three bytes in the Z80's
+| ring ($A01200, 255 entries, write index $A01000, read index $A01001),
+| give the bus back. One write cost ~250 cycles that way, and a tick with
+| many (a note burst, or the restore after a sound effect, sound_scan in
+| glue.s: up to ~200) took 30-80+ lines of a game update.
+| Now, during the driver's tick ($11C6E6, interrupts masked), the writes go
+| to a buffer in 68000 RAM and are copied into the ring under one bus
+| request before the tick's PCM part, at its end, and whenever 255 are
+| waiting. The ring gets
+| the same bytes in the same order, $A01000/$FF8400/$FF8401/$FF8408 end as
+| before, a full ring waits for the Z80 as before (the same 4,096 tries and
+| fault $9C); only the moment the Z80 sees them moves, by at most the rest of
+| the tick (~1 ms). Writes outside the tick (sound requests, sound_pause)
+| take the original path.
+    .equ    YMQ_ON,  0xFF4800       | 'YM' while the tick runs
+    .equ    YMQ_P,   0xFF4802       | next free byte of the buffer (long)
+    .equ    YMQ_BUF, 0xFF4806
+    .equ    YMQ_END, YMQ_BUF + 255 * 3
+
+| $11C6E6: `jmp ym_begin` over `move.w sr,-(sp)` / `move.w #$2700,sr`
+    .global ym_begin, ym_end, ym_q, ym_flush
+ym_begin:
+    move.w  %sr,-(%sp)
+    move.w  #0x2700,%sr
+    move.l  #YMQ_BUF,YMQ_P
+    move.w  #0x594D,YMQ_ON
+    jmp     0x11C6EC
+
+| $11C736: `jmp ym_end` over `movem.l (sp)+,d0-a5` / `move.w (sp)+,sr`
+ym_end:
+    bsr.w   ym_flush
+    clr.w   YMQ_ON
+    movem.l (%sp)+,%d0-%d7/%a0-%a5
+    move.w  (%sp)+,%sr
+    rts
+
+| $11CC02 (the tick's PCM stream: the Z80's sample ring at $A01100 and its
+| flags $A01002-$A01005): `jmp ym_pcm` over `tst.b $FF83C0`. The YM writes
+| buffered so far (the music's four steps) go into the ring first, so the Z80
+| finds them before this part's flags, as it did; the restore after it is
+| buffered again and goes at the tick's end, as it came after it.
+    .global ym_pcm
+ym_pcm:
+    bsr.w   ym_flush
+    tst.b   0xFF83C0
+    jmp     0x11CC08
+
+| $11CB5C: `jmp ym_q; nop` over `movem.l d3-d5/a0,-(sp)` / `move.w #$FFF,d5`
+ym_q:
+    cmpi.w  #0x594D,YMQ_ON
+    beq.s   1f
+    movem.l %d3-%d5/%a0,-(%sp)      | outside the tick: the original
+    move.w  #0xFFF,%d5
+    jmp     0x11CB64
+1:  move.l  %a0,-(%sp)
+    movea.l YMQ_P,%a0
+    move.b  %d0,(%a0)+
+    move.b  %d1,(%a0)+
+    move.b  %d2,(%a0)+
+    move.l  %a0,YMQ_P
+    cmpa.l  #YMQ_END,%a0
+    movea.l (%sp)+,%a0
+    bcc.w   ym_flush
+    rts
+
+| The buffer into the ring, as $11CB5C would have put each entry.
+ym_flush:
+    movem.l %d0-%d5/%a0-%a1,-(%sp)
+    lea     YMQ_BUF,%a1
+    cmpa.l  YMQ_P,%a1
+    beq.w   9f
+    jsr     0x11CD24                | take the Z80 bus
+    movea.l 0xFF8408,%a0
+    move.b  0xA01000,%d3
+    move.b  0xA01001,%d2            | the Z80 is stopped while we hold its bus
+1:  move.w  #0xFFF,%d5
+2:  move.b  %d3,%d4
+    addq.b  #1,%d4
+    cmp.b   %d2,%d4
+    bne.s   3f
+    move.b  %d3,0xA01000            | full: what's in so far, then wait
+    move.l  %a0,0xFF8408
+    jsr     0x11CD3E
+    moveq   #31,%d1
+5:  dbf     %d1,5b
+    jsr     0x11CD24
+    move.b  0xA01001,%d2
+    dbf     %d5,2b
+    move.l  #0x9C,0xFFC9DC
+    jmp     0xB56
+3:  move.b  (%a1)+,(%a0)+
+    move.b  (%a1)+,(%a0)+
+    move.b  (%a1)+,(%a0)+
+    move.b  %d4,%d3
+    bne.s   4f
+    lea     0xA01200,%a0
+4:  cmpa.l  YMQ_P,%a1
+    bcs.s   1b
+    move.l  %a0,0xFF8408
+    move.b  %d3,0xA01000
+    move.b  0xA01000,0xFF8400
+    move.b  0xA01001,0xFF8401
+    jsr     0x11CD3E                | give it back
+    move.l  #YMQ_BUF,YMQ_P
+9:  movem.l (%sp)+,%d0-%d5/%a0-%a1
+    rts
+
+| $11CADC (patch_gng.py points the jmp here instead of glue.s sound_scan):
+| the restore after a sound effect, the same requests sent in the same order
+| with the same values as sound_scan (which see), in fewer steps: a request
+| byte is cleared at once (sound_scan cleared each of its set bits), its bits
+| with no cached value are dropped by one AND, and only the set bits are
+| visited, and each write goes into ym_q's buffer directly. Registers as
+| there: d0-d7/a0-a2 saved by $11CAD8's movem (so d0-d2 needn't be ym_q's).
+    .global scan_fast
+scan_fast:
+    lea     0xFF8650,%a1            | request bits, 512
+    lea     0xFF8410,%a2            | cached values; their valid bits at +$200
+    moveq   #0,%d6
+1:  tst.l   (%a1,%d6.w)
+    bne.s   2f
+    addq.w  #4,%d6
+    cmpi.w  #64,%d6
+    bcs.s   1b
+    jmp     0x11CB28
+2:  moveq   #3,%d7
+3:  move.b  (%a1,%d6.w),%d4
+    beq.s   7f
+    clr.b   (%a1,%d6.w)
+    move.w  %d6,%d0
+    addi.w  #0x200,%d0
+    move.b  (%a2,%d0.w),%d3         | valid bits of this byte
+    move.w  %d6,%d0
+    andi.w  #0x1F,%d0
+    cmpi.w  #0x14,%d0               | $A0-$A7 / $1A0-$1A7: frequencies in pairs
+    bne.s   5f
+    moveq   #0,%d5
+4:  move.b  %d4,%d0
+    lsr.b   #4,%d0
+    or.b    %d4,%d0
+    btst    %d5,%d0
+    beq.s   41f
+    addq.w  #4,%d5                  | $A4+c, then $A0+c
+    bsr.s   sendc
+    subq.w  #4,%d5
+    bsr.s   sendc
+41: addq.w  #1,%d5
+    cmpi.w  #3,%d5
+    bcs.s   4b
+    andi.b  #0x88,%d4               | bits 3 and 7 are left
+5:  and.b   %d3,%d4
+    beq.s   7f
+    moveq   #-1,%d5
+6:  addq.w  #1,%d5
+    btst    %d5,%d4
+    beq.s   6b
+    bclr    %d5,%d4
+    bsr.s   sendv
+    tst.b   %d4
+    bne.s   6b
+7:  addq.w  #1,%d6
+    dbf     %d7,3b
+    cmpi.w  #64,%d6
+    bcs.s   1b
+    jmp     0x11CB28
+
+sendc:
+    btst    %d5,%d3
+    beq.s   9f
+sendv:                              | id = byte * 8 + bit
+    move.w  %d6,%d1
+    lsl.w   #3,%d1
+    or.w    %d5,%d1
+    cmpi.w  #0x594D,YMQ_ON
+    bne.s   8f
+    movea.l YMQ_P,%a0               | in the tick (always, from $11CAB8): ym_q's buffering inline
+    move.w  %d1,%d0
+    lsr.w   #8,%d0
+    move.b  %d0,(%a0)+
+    move.b  %d1,(%a0)+
+    move.b  (%a2,%d1.w),(%a0)+
+    move.l  %a0,YMQ_P
+    cmpa.l  #YMQ_END,%a0
+    bcc.w   ym_flush
+    rts
+8:  moveq   #0,%d2
+    move.b  (%a2,%d1.w),%d2
+    move.w  %d1,%d0
+    lsr.w   #8,%d0
+    andi.w  #0xFF,%d1
+    jmp     0x11CB5C
+9:  rts
+
+| ---------------------------------------------------------------------------
+| terrain.c's column() and row(): the collision ring's cells as the arcade
+| writes them, one column or row of up to 32 cells at each 16 px camera
+| step. The C took ~23 lines for one (~350 cycles a cell); these write the
+| same cells with the same values in the same order (the screen looked up
+| at the first cell and every 16th, the 2 x 2 block at the first and every
+| other one, as there). Stack arguments, as from C:
+| void ter_col(long c, long tcy, map, scr, blk, base) / ter_row(s32 r, s32 tcx, ...)
+| (the world tables are static in terrain.c, so it passes them).
+    .global ter_col, ter_row
+ter_col:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.w  50(%sp),%d6             | c
+    move.w  54(%sp),%d1             | tcy
+    bsr.w   ter_span                | d1 = first row, d7 = cells - 1; none: N set
+    bmi.w   9f
+    movea.l 56(%sp),%a3
+    move.w  %d6,%d0
+    lsr.w   #4,%d0
+    andi.w  #31,%d0
+    adda.w  %d0,%a3                 | w_map + screen column
+    move.w  %d6,%d5
+    lsr.w   #1,%d5
+    andi.w  #7,%d5
+    lsl.w   #3,%d5                  | the column's 8 blocks in a screen
+    move.w  %d6,%d4
+    andi.w  #1,%d4
+    add.w   %d4,%d4                 | the block's column: tiles + 0 or + 2
+    lea     0xFF0000,%a5
+    move.w  %d6,%d0
+    andi.w  #31,%d0
+    lsl.w   #5,%d0
+    adda.w  %d0,%a5                 | the ring's column
+    lea     1024(%a5),%a2           | and its attributes
+    movea.l 60(%sp),%a4             | w_scr
+    movea.l 64(%sp),%a6             | w_blk
+    bra.s   3f
+2:  move.w  %d1,%d0
+    andi.w  #15,%d0
+    beq.s   3f
+    btst    #0,%d1
+    bne.s   5f
+    bra.s   4f
+3:  move.w  %d1,%d0                 | the screen
+    lsr.w   #4,%d0
+    andi.w  #15,%d0
+    lsl.w   #5,%d0
+    moveq   #0,%d2
+    move.b  0(%a3,%d0.w),%d2
+    move.w  %d2,%d0
+    lsl.w   #6,%d0
+    add.w   %d5,%d0
+    lea     0(%a4,%d0.w),%a1        | w_scr + sid * 64 + column * 8
+    add.w   %d2,%d2
+    movea.l 68(%sp),%a0
+    move.w  0(%a0,%d2.w),%d3
+    add.w   %d4,%d3                 | w_base[sid] + column & 1 * 2
+4:  move.w  %d1,%d0                 | the block
+    lsr.w   #1,%d0
+    andi.w  #7,%d0
+    moveq   #0,%d2
+    move.b  0(%a1,%d0.w),%d2
+    lsl.w   #3,%d2
+    add.w   %d3,%d2
+    lea     0(%a6,%d2.w),%a0
+5:  move.w  %d1,%d0                 | the cell
+    eori.w  #15,%d0
+    andi.w  #31,%d0
+    move.w  %d1,%d2
+    andi.w  #1,%d2
+    move.b  0(%a0,%d2.w),0(%a5,%d0.w)
+    move.b  4(%a0,%d2.w),0(%a2,%d0.w)
+    addq.w  #1,%d1
+    dbf     %d7,2b
+9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
+| d1 = the camera's cell (row for a column write, column for a row write):
+| d1 = d1 - 8, d7 = min(d1 + 23, (d1 & ~15) + 31) - (d1 - 8), N set if < 0
+ter_span:
+    move.w  %d1,%d7
+    addi.w  #23,%d7
+    move.w  %d1,%d0
+    andi.w  #-16,%d0
+    addi.w  #31,%d0
+    cmp.w   %d0,%d7
+    ble.s   1f
+    move.w  %d0,%d7
+1:  subq.w  #8,%d1
+    sub.w   %d1,%d7
+    rts
+
+ter_row:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.w  50(%sp),%d6             | r
+    move.w  54(%sp),%d1             | tcx
+    bsr.w   ter_span                | d1 = first column, d7 = cells - 1
+    bmi.w   9f
+    movea.l 56(%sp),%a3
+    move.w  %d6,%d0
+    lsr.w   #4,%d0
+    andi.w  #15,%d0
+    lsl.w   #5,%d0
+    adda.w  %d0,%a3                 | w_map + screen row
+    move.w  %d6,%d5
+    lsr.w   #1,%d5
+    andi.w  #7,%d5                  | the row's block in each block column
+    move.w  %d6,%d4
+    andi.w  #1,%d4                  | the block's row: tiles + 0 or + 1
+    lea     0xFF0000,%a5
+    move.w  %d6,%d0
+    eori.w  #15,%d0
+    andi.w  #31,%d0
+    adda.w  %d0,%a5                 | the ring's row
+    lea     1024(%a5),%a2
+    movea.l 60(%sp),%a4
+    movea.l 64(%sp),%a6
+    bra.s   3f
+2:  move.w  %d1,%d0
+    andi.w  #15,%d0
+    beq.s   3f
+    btst    #0,%d1
+    bne.s   5f
+    bra.s   4f
+3:  move.w  %d1,%d0                 | the screen
+    lsr.w   #4,%d0
+    andi.w  #31,%d0
+    moveq   #0,%d2
+    move.b  0(%a3,%d0.w),%d2
+    move.w  %d2,%d0
+    lsl.w   #6,%d0
+    add.w   %d5,%d0
+    lea     0(%a4,%d0.w),%a1        | w_scr + sid * 64 + row's block
+    add.w   %d2,%d2
+    movea.l 68(%sp),%a0
+    move.w  0(%a0,%d2.w),%d3
+    add.w   %d4,%d3                 | w_base[sid] + row & 1
+4:  move.w  %d1,%d0                 | the block
+    lsr.w   #1,%d0
+    andi.w  #7,%d0
+    lsl.w   #3,%d0
+    moveq   #0,%d2
+    move.b  0(%a1,%d0.w),%d2
+    lsl.w   #3,%d2
+    add.w   %d3,%d2
+    lea     0(%a6,%d2.w),%a0
+5:  move.w  %d1,%d0                 | the cell
+    andi.w  #31,%d0
+    lsl.w   #5,%d0
+    move.w  %d1,%d2
+    andi.w  #1,%d2
+    add.w   %d2,%d2
+    move.b  0(%a0,%d2.w),0(%a5,%d0.w)
+    move.b  4(%a0,%d2.w),0(%a2,%d0.w)
+    addq.w  #1,%d1
+    dbf     %d7,2b
+9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts

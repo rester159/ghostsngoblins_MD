@@ -676,6 +676,18 @@ def install_vd_mirror(rom, sym):
 def install_speed(rom, sym):
     """Co-op speed (speed.s; Fixed 82): slot loops in fewer cycles, the same RAM and VDP writes."""
     jmp = lambda a: b'\x4e\xf9' + be32(a)
+    # the sound driver's YM writes: buffered during its tick, one bus request at the end
+    expect(rom, 0x11C6E6, bytes.fromhex('40e746fc2700'), 'sound tick entry')
+    put(rom, 0x11C6E6, jmp(sym['ym_begin']))
+    expect(rom, 0x11C736, bytes.fromhex('4cdf3fff46df4e75'), 'sound tick exit')
+    put(rom, 0x11C736, jmp(sym['ym_end']))
+    expect(rom, 0x11CC02, bytes.fromhex('4a3900ff83c0'), 'sound tick PCM part')
+    put(rom, 0x11CC02, jmp(sym['ym_pcm']))
+    expect(rom, 0x11CB5C, bytes.fromhex('48e71c803a3c0fff'), 'YM queue write')
+    put(rom, 0x11CB5C, jmp(sym['ym_q']) + bytes.fromhex('4e71'))
+    # ... and the restore after a sound effect visits only the set request bits
+    expect(rom, 0x11CADC, jmp(sym['sound_scan']), 'sound restore scan')
+    put(rom, 0x11CADC, jmp(sym['scan_fast']))
     # stage 1-2 sprite build ($B258): empty and off-screen slots straight to the next
     expect(rom, 0xB282, bytes.fromhex('300432077401'), 'stage 1-2 build slot loop top')
     put(rom, 0xB282, jmp(sym['spr12_top']))

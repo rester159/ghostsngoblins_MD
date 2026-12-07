@@ -1428,6 +1428,33 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     `$0C`, `$0D`, `$0E` 21, 31, 18 and `$0F`, `$10` 21, 79; `$1E`/`$1D` for 7. Stage 2's building the same frames
     (slot 33, both facings). Only the frame shown changes: states, positions and shots are as before.
 
+122. **Fewer scroll stalls: the sound restore and the collision ring in fewer cycles** (`speed.s` `ym_begin`/`ym_end`/
+    `ym_q`/`ym_flush` at `$11C6E6`/`$11C736`/`$11CB5C`, `scan_fast` at `$11CADC`, `ter_col`/`ter_row` for
+    `terrain.c`). Reported on V0.8.6 (ROBOT-RANDOM; Open, "Scrolling stalls"). Each top-level call of the stage 1-2 loop
+    timed on the emulated console (`tools/re/call_probe.py`, `stall_walk.py CALLS=1`) put the long updates on two
+    things. The sound driver's tick (`$8990` -> `$11C6E6`, interrupts masked) took 12-16 lines, but 44-80+ every ~30
+    frames: the restore after each sound effect (`$11CA90`, the music's cached registers sent again, ~25-200 of them)
+    scanned the 512 request bits one at a time and queued each register through `$11CB5C`, which takes the Z80 bus,
+    writes three bytes into the Z80's ring at `$A01200`, gives the bus back. Now the tick's writes go to a buffer in
+    68000 RAM (`$FF4800`-`$FF4BFF`, in the range the game never touches) and into the ring under one bus request at the
+    tick's end (and whenever 255 are waiting); the restore visits only the set bits of each request byte and writes to
+    that buffer itself. The ring gets the same bytes in the same order, its indexes and the driver's copies
+    (`$FF8400`/`$FF8401`/`$FF8408`) end the same, a full ring is waited for as before; the Z80 sees a tick's writes
+    up to ~1 ms later, inside the same frame. Writes outside the tick (sound requests, the pause) take the original
+    path. The other: the collision ring's column (or row) written at every 16 px camera step (`terrain.c`, Fixed 65)
+    cost ~23 lines in C; now ~5. The walks of the Open entry (`stall_walk.py`, 1,200 frames from the stage start,
+    right with a jump every 50, 60 and 70 frames): frames held with the camera moving, stage 1 437 of 2,970 (14.7%)
+    -> 297 of 2,991 (9.9%; the 60-frame walk 180 -> 59, the 50-frame one 163 -> 170), stage 2 429 of 1,235 (34.7%)
+    -> 326 of 1,199 (27.2%). The sound itself: the same YM bytes reach the Z80; a recording of a stage start matches
+    the old build's one frame earlier (spectra 0.987, as close as whole frames allow), the old build having lost a
+    frame in the stage-start hold that the new one doesn't. A flush before the tick's PCM part (`ym_pcm`, `$11CC02`)
+    keeps the music's writes ahead of its sample-ring flags, as they were.
+    Checked: `test_sound_scan.py` (400 random request/cache bitmaps: the YM writes queued are the model's, in and out
+    of the tick, RAM the same), `test_terrain.py` (600 random camera moves and snaps: RAM identical to the C's),
+    `test_ab.py --z80` (a new flag: the Z80 drains the ring at once and the ring's bytes are compared too) from six
+    stage 1-2 snapshots, 300 updates each with random input: RAM, VDP writes and YM ring bytes identical. Stages 1-6
+    x 1P/co-op/Firebrand benched with no fault.
+
 ## Matching (audited)
 
 - **Tombstone boxes against their art** (reported on V0.7: drawn in one place, solid slightly to the right).
@@ -1565,13 +1592,18 @@ They stay as they are; each note says why.
 
 ## Open
 
-- **Scrolling stalls in busy stretches** (V0.8.6 report, ROBOT-RANDOM: "worse on the second level"). Walking right
-  with jumps, 1P, 1,200 frames: the camera moves every frame but the picture is held (Fixed 100, `pace.c`) on 146 in
-  stage 1 and 259 in stage 2 (from the river on), then catches up by 2-8 px. A stage loop runs the game's logic in VBlank
-  before its sprite-table DMA and scroll write (stage 1: the update starts at line ~226, Arthur's frame goes up at ~229,
-  the sprite table at ~250, the scroll at ~252-257), and an update takes about a whole frame, so its start drifts late;
-  from line 241 the uploads would run into the picture and the frame is held. Not a pacing rule's fault: the fix is
-  shorter updates (a few % of a frame in 1P) or the uploads before the logic.
+- **Scrolling stalls in busy stretches** (V0.8.6 report, ROBOT-RANDOM: "worse on the second level"; Fixed 122 took
+  the sound restore's and the collision ring's spikes out). Walking right with jumps, 1P, 1,200 frames
+  (`tools/re/stall_walk.py <rom> <stage>`, on an `update_probe.py` copy; three walks, jumps every 50/60/70 frames):
+  the camera moves every frame but the picture is held (Fixed 100, `pace.c`) on 9.9% of those frames in stage 1 (was
+  14.7%) and 27.2% in stage 2 (was 34.7%); the numbers move a lot with the path. An update starts in VBlank
+  and uploads the sprite table and scroll ~24 lines in; one over a frame makes the next start late, and from line 241
+  the uploads would run into the picture, so the frame is held. Stage 1's updates now take a median 240 lines (p90
+  259) of the 262; stage 2's 243 (p90 270), so its stalls are its load rather than spikes. What's left of stage 2's
+  long updates (`stall_walk.py CALLS=1` on a `call_probe.py` copy): the enemy sprite build (`$A3E8` -> `$92A0`, 22
+  lines, 42 in the longest tenth), the enemy pass (`$A3CC`, 44), `$A404` (22), `$A42C` (18), the sound tick (15),
+  the plane column streamer (`$5070`, 12). Getting stage 2 under a frame means another ~10% off those; stage 1's
+  50-frame walk didn't improve, so its long updates there are the same kinds.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never

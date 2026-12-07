@@ -7,7 +7,10 @@ that each requested $A0+c or $A4+c is sent as the pair $A4+c, $A0+c (the
 chip's single $A4-$A6 latch). The final 68000 RAM must match apart from the
 queue pointers.
 
-usage: test_sound_scan.py <original-layout rom> <patched rom> <ram dump> [cases]
+usage: test_sound_scan.py <original-layout rom> <patched rom> <ram dump> [cases] [ym_flush hex]
+With ym_flush's address (patch.sym; speed.s, the driver tick's YM write buffer) the patched
+run is made as inside the tick: the writes go to the buffer at $FF4806, then ym_flush puts
+them in the ring; the buffer ($FF4800-$FF4BFF) is left out of the RAM comparison.
 """
 import random
 import struct
@@ -20,7 +23,10 @@ RAM0 = bytearray(raw[i ^ 1] for i in range(len(raw)))
 CASES = int(sys.argv[4]) if len(sys.argv) > 4 else 200
 
 
-def run(rom, ram):
+FLUSH = int(sys.argv[5], 16) if len(sys.argv) > 5 else None
+
+
+def run(rom, ram, staged=False):
     uc = Uc(UC_ARCH_M68K, UC_MODE_BIG_ENDIAN)
     uc.ctl_set_cpu_model(UC_CPU_M68K_M68000)
     uc.mem_map(0, 0x400000); uc.mem_write(0, rom)
@@ -42,7 +48,14 @@ def run(rom, ram):
     sp = 0xFFFE00
     uc.mem_write(sp, struct.pack('>I', 0x3FFFF0))
     uc.reg_write(UC_M68K_REG_A7, sp)
+    if staged:
+        uc.mem_write(0xFF4800, struct.pack('>HI', 0x594D, 0xFF4806))
     uc.emu_start(0x11CAB8, 0x3FFFF0, count=5_000_000)
+    if staged:
+        uc.mem_write(sp, struct.pack('>I', 0x3FFFF0))
+        uc.reg_write(UC_M68K_REG_A7, sp)
+        uc.emu_start(FLUSH, 0x3FFFF0, count=5_000_000)
+        uc.mem_write(0xFF4800, bytes(0x400))
     return z80, bytes(uc.mem_read(0xFF0000, 0x10000))
 
 
@@ -83,6 +96,7 @@ bad = 0
 calls = 0
 for case in range(CASES):
     ram = bytearray(RAM0)
+    ram[0x8408:0x840C] = b'\x00\xa0\x12\x00'   # the ring's write pointer at its start, as Unicorn's Z80 RAM index (0)
     ram[0x8000] = 1                      # the scan runs only with sound on ...
     for k in range(3):
         ram[0x80C0 + k * 0xC0] = 0       # ... and no channel busy
@@ -96,13 +110,15 @@ for case in range(CASES):
         ram[0x8690 + i] = rng.getrandbits(8)
         ram[0x8698 + i] = rng.getrandbits(8) & 1
     za, ra = run(orig, ram)
-    zb, rb = run(new, ram)
+    zb, rb = run(new, ram, FLUSH is not None)
     ta, tb = triples(za), triples(zb)
     calls += len(tb)
-    keep = lambda r: r[:0x8400] + r[0x840C:0xFC00]   # minus the queue pointers; $FFFC00 up: stack scratch
+    keep = lambda r: r[:0x4800] + r[0x4C00:0x8400] + r[0x840C:0xFC00]   # minus the queue pointers; $FFFC00 up: stack scratch
     if ta != model(ram, False) or tb != model(ram, True) or keep(ra) != keep(rb):
         bad += 1
+        if bad <= 1 and __import__('os').environ.get('DBG'):
+            print(ta); print(model(ram, False)); print(tb)
         if bad <= 3:
-            print('case', case, 'differs: writes', len(ta), len(tb))
+            print('case', case, 'differs: writes', len(ta), len(tb), ta == model(ram, False), tb == model(ram, True), [hex(i) for i in range(0x10000) if keep(ra)[i:i+1] != keep(rb)[i:i+1]][:8] if keep(ra) != keep(rb) else '')
 print('%d cases, %d YM2612 writes in total, %d mismatches' % (CASES, calls, bad))
 sys.exit(1 if bad else 0)

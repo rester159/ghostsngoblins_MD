@@ -30,7 +30,9 @@ def make(src, out):
         '33f900ff7dfe00ff2bfa'      # move.w $FF7DFE,$FF2BFA      start frame
         '33fc000100ff2bf6'          # move.w #1,$FF2BF6
         '4ef9') + rom[0x693A:0x693E]    # jmp (what $6938 jumped to)
-    assert rom[0x113E5E:0x113E64] == bytes.fromhex('303900c00004'), 'VBlank wait'
+    tail = rom[0x113E5E:0x113E64]                # the replaced instruction, or vbl_wait's jmp (features build)
+    assert tail == bytes.fromhex('303900c00004') or tail[:2] == b'\x4e\xf9', 'VBlank wait'
+    cont = '303900c000044ef900113e64' if tail[:2] == b'\x30\x39' else tail.hex()
     end = bytearray.fromhex(
         '4a7900ff2bf6'              # tst.w $FF2BF6
         '6700'                      # beq.s out (offset below)
@@ -45,8 +47,7 @@ def make(src, out):
         '33c000ff2bf0'              # move.w d0,$FF2BF0
         '4cdf0101'                  # movem.l (sp)+,d0/a0
         '427900ff2bf6'              # clr.w $FF2BF6
-        '303900c00004'              # out: move.w $C00004,d0 (the replaced instruction)
-        '4ef900113e64')             # jmp $113E64
+        + cont)                     # out: the replaced instruction and jmp $113E64, or jmp vbl_wait
     end[7] = len(end) - 12 - 8
     rom[P:P + len(start)] = start
     rom[P + 0x40:P + 0x40 + len(end)] = end

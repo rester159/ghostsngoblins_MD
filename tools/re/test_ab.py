@@ -11,6 +11,9 @@ usage: test_ab.py <rom A> <rom B> <loop start hex> <loop end hex> <ram dump>... 
          [--novdp]                       don't compare VDP writes
          [--vbl]                         advance the VBlank counter ($FF7DFC) by one before each
                                          update (the passes that alternate by frame take both halves)
+         [--z80]                         the Z80 drains the sound driver's YM ring at once (a read of its
+                                         read index $A01001 finds the write index $A01000), and the
+                                         bytes queued in the ring ($A01200-$A014FF) must match too
          [--dmadata]                     compare a DMA from 68000 memory by the words it transfers
                                          instead of its source address (for builds whose patch code
                                          moved the constant data it uploads)
@@ -32,6 +35,9 @@ if NOVDP:
 VBL = '--vbl' in args
 if VBL:
     args.remove('--vbl')
+Z80 = '--z80' in args
+if Z80:
+    args.remove('--z80')
 DMADATA = '--dmadata' in args
 if DMADATA:
     args.remove('--dmadata')
@@ -53,7 +59,7 @@ class Machine:
         uc.mem_map(0, 0x400000); uc.mem_write(0, rom)
         uc.mem_map(0xFF0000, 0x10000); uc.mem_write(0xFF0000, ram)
         uc.mem_map(0xA00000, 0x20000); uc.mem_map(0xC00000, 0x10000)
-        self.vdp, self.th, self.vb, self.pads = [], {}, [8], {}
+        self.vdp, self.th, self.vb, self.pads, self.z80 = [], {}, [8], {}, []
         uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self.mem)
 
     def mem(self, uc, kind, addr, size, value, _):
@@ -67,7 +73,11 @@ class Machine:
                 self.vdp.append((addr, size, value))
             if addr in (0xA10003, 0xA10005):
                 self.th[addr] = value & 0x40
+            if Z80 and 0xA01200 <= addr < 0xA01500:
+                self.z80.append(value & 0xFF)
             return
+        if Z80 and addr == 0xA01001:
+            uc.mem_write(0xA01001, bytes(uc.mem_read(0xA01000, 1)))
         if 0xC00004 <= addr < 0xC00008:
             self.vb[0] ^= 8; uc.mem_write(0xC00004, bytes([0x34, self.vb[0]]))
         elif addr in (0xA11100, 0xA11101):
@@ -149,6 +159,10 @@ for path in args[4:]:
             result = 'A %s / B %s at update %d' % (ea, eb, it) if ea != eb else 'both stopped (%s)' % ea
             bad += ea != eb
             break
+        if a.z80 != b.z80:
+            result = 'DIFFERENT at update %d: YM ring bytes %d/%d' % (it, len(a.z80), len(b.z80))
+            bad += 1
+            break
         if a.state() != b.state() or (a.vdp != b.vdp and not NOVDP):
             diff = [i for i, (x, y) in enumerate(zip(a.state(), b.state())) if x != y]
             result = 'DIFFERENT at update %d: RAM %s, VDP writes %s' % (
@@ -160,7 +174,7 @@ for path in args[4:]:
                                                               [str(w)[:60] for w in b.vdp[k:k + 3]])
             bad += 1
             break
-        a.vdp.clear(); b.vdp.clear()
+        a.vdp.clear(); b.vdp.clear(); a.z80.clear(); b.z80.clear()
     print('%s: %s' % (path.rsplit('/', 1)[-1], result))
 print('%d snapshot(s) differ' % bad)
 sys.exit(1 if bad else 0)
