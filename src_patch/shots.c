@@ -70,6 +70,8 @@ void spawn_reset(void)
     for (i = 0; i < 16; i++)
         for (j = 0; j < 8; j++) once[i][j] = 0;
     for (i = 0; i < 6; i++) star_tag[i] = 0;
+    for (i = 0; i < 40; i++)            /* the dragon's fire's mark (dragon.c), if a fire was cut short */
+        if (RAM16(0xFFB800 + 48 * i + 44) == 0xD981) RAM16(0xFFB800 + 48 * i + 44) = 0;
     skull_reset();
     satan_reset();
     petite_reset();

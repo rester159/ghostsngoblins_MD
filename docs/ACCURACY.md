@@ -1395,6 +1395,22 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     stage 3's wall phase too. Measured from VRAM at each frame's end (each tombstone piece's x + the h scroll of its
     line), stage 1 walking right, left and right again for 1,900 frames with throws: 30 of 9,428 pieces off (16 held
     frames) before, none now. bench stages 1 and 3 x 1P/co-op/Firebrand: no fault, the same speed.
+120. **The dragon's fire is a fireball** (`mkart.py` `dfire_art`, `bossart.c` `t9_frames` 11-13 and `stone_load`, `bigman.s`
+    `skull_hook`, `skull_glue.s` `fire_anim` at `$107576` and the mark in `skull_entry`, `bmart.c`, `dragon.c` `fire`). Reported on
+    V0.8.6 (cbuosi: "dragons shoots an skull instead of ball of fire"). The fire is type 9, drawn by the type-9 draw, whose
+    port frames are the skull's (frame 0, tile `$4A0`, the skull asleep), and the port's mover (`$1074DC`) cleared the frame
+    every update. The arcade's (projectile type 9 from `$D981`, a slot from the list at `<$A8`): sprites `$7C`, `$7D`,
+    `$7E`, colour 1, 3 updates each, never flipped (planted in the arcade at Arthur's height, both ways). Now the fire
+    starts on frame 11 and steps through 11-13 (`fire_anim` over the mover's `clr.w 30(a4)`; the set-up's at `$107522`
+    gone), virtual tiles `$544`-`$54F`: stages 3 and 4 have no skulls, so the fireball sits in the skull's tiles
+    `$4A0`-`$4AB` (uploaded at every stage and life start; nothing else draws from `$4A0`-`$4B3` there: walks of both
+    stages in 1P, co-op and Firebrand, plane and sprite references); stage 6 takes it through the skulls' piece cache.
+    Stage 6 also sent every type-9 object to the skulls' code, so its fire hung in the air as an asleep skull: the fire
+    is marked (`+44` = `$D981`, cleared at its removal and at stage and life starts) and keeps the port's mover there.
+    Measured by planting a fire as `dragon.c` makes one: stages 3, 4 and 6 fly the fireball at 3.125 px a frame in
+    frames 11, 12, 13 (the stage 6 one stood still before); stages 1 and 5 identical to the last build (slots, Arthur,
+    score every 50 frames of a 2,500-frame walk); stage 6 shifts by an update at frame ~65 (it runs at about a frame an
+    update), updates a frame over 2,000 frames with three input patterns 0.9925/0.9855, 0.9955/0.9955, 0.991/0.9925.
 
 ## Matching (audited)
 

@@ -123,18 +123,30 @@ crow_hook:
 | skull draw); in stage 6 through the piece cache (bmart.c), elsewhere as before.
 | A piece the cache holds is looked up here (sk_map), as skull_attr would:
 | the slot's tile, its build marked used; anything else goes to skull_attr.
+| The dragon's fire (bossart.c t9_frames 11-13) has virtual tiles $544-$54F:
+| in stage 6 the cache's (skull_attr), in stages 3 and 4 at $4A0 (bossart.c
+| stone_load). The skulls' pieces take the same steps as before (stage 6 is
+| near a frame an update).
 | d6, a0 and a1 are free: $107626 saves d4-d7/a0-a2 and its loop uses none.
     .global skull_hook
 skull_hook:
     move.w  4(%a2),4(%a5)
     cmpi.b  #5,0xFFC512
     beq.s   1f
+    move.w  4(%a2),%d6
+    andi.w  #0x7FF,%d6
+    subi.w  #0x544,%d6
+    cmpi.w  #12,%d6
+    bcc.s   9f
+    addi.w  #0x4A0,%d6
+    andi.w  #0xF800,4(%a5)
+    or.w    %d6,4(%a5)
     rts
 1:  move.w  4(%a2),%d6
     andi.w  #0x7FF,%d6
     subi.w  #0x320,%d6
     cmpi.w  #0x544-0x320,%d6
-    bcc.s   9f                      | not a skull piece's tile: as is
+    bcc.s   8f                      | not a skull piece's tile
     btst    #0,%d6
     bne.s   7f
     btst    #1,%d6
@@ -160,6 +172,8 @@ skull_hook:
     move.w  0(%a0,%d6.w),%d6
     or.w    %d6,4(%a5)
 9:  rts
+8:  cmpi.w  #0x550-0x320,%d6
+    bcc.s   9b                      | as is
 7:  movem.l %d0-%d1,-(%sp)
     move.w  4(%a2),%d0
     move.l  %d0,-(%sp)

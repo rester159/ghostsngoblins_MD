@@ -287,6 +287,8 @@ static void fire(Node *n, Ctx *c, u8 r)     /* $D981 */
             f->lx = (u32)f->x << 8; f->ly = (u32)f->y << 8;
             f->alloc = 1; f->type = 9;
             f->side = n->side;              /* its direction (+$18, dragon_fire_vel) */
+            f->frame = 11;                  /* the arcade's fireball ($7C-$7E, bossart.c t9_frames) */
+            f->script = 0xD981;             /* marked: in stage 6 not a skull (skull_glue.s) */
         }
     }
     if (--n->ftimer) return;

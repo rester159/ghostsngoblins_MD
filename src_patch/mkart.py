@@ -184,6 +184,9 @@ emit_words('fire_art', piece(0xF7, PM_DEVIL))
 # stage 3's fire towers' shot (arcade projectile type 5): sprites $95/$9F, colour 2, drawn with line 0
 emit_words('tower_art', piece(0x95, penmap(ARC_SPR[2], PORT_L0_S56, 15)) + piece(0x9F, penmap(ARC_SPR[2], PORT_L0_S56, 15)))
 emit_words('pd_art', sum((piece(c, PM_DEVIL) for c in (0xFD, 0xFE, 0xFF)), []))
+# the dragon's fire (stages 3, 4 and 6; arcade projectile type 9, $D981): sprites $7C-$7E (3 frames each,
+# never flipped), colour 1, drawn with line 0
+emit_words('dfire_art', sum((piece(c, PM_BURST) for c in (0x7C, 0x7D, 0x7E)), []))
 
 # --- stage 2's windows (the devils' $B457: bg tiles $2F0-$2FF, colour 7) -------
 # Each step writes 2x2 bg tiles: $Fn top left, $Fn+8 below it, $Fn+1 and $Fn+9

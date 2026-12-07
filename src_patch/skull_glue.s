@@ -33,7 +33,9 @@ skull_entry:
     addi.w  #0x20,%d0
     cmpi.w  #0x40,%d0
     bhi.s   9f                      | ... or in y
-2:  move.l  %a6,sk_a6
+2:  cmpi.w  #0xD981,44(%a4)         | the dragon's fire (dragon.c, stage 6): the
+    beq.s   1f                      | port's mover, as in stages 3 and 4
+    move.l  %a6,sk_a6
     move.l  %a0,sk_ctx+12            | the terrain map (the pass's a0)
     move.l  %a0,-(%sp)
     move.l  %a3,-(%sp)              | context
@@ -42,7 +44,34 @@ skull_entry:
     addq.l  #8,%sp
     move.l  (%sp)+,%a0
 9:  rts
-1:  jmp     0x110458
+1:  cmpi.w  #0xD981,44(%a4)         | the fire's mark goes with its removal
+    bne.s   3f
+    cmpi.b  #3,7(%a4)
+    bcs.s   3f
+    clr.w   44(%a4)
+3:  jmp     0x110458
+
+| $107576 (the type-9 mover, state 1): `jsr fire_anim` + nop over
+| `move.w d0,2(a4)` / `clr.w 30(a4)`. The port kept frame 0 (the skull's);
+| the dragon's fire steps through t9_frames 11-13 (the arcade's $7C-$7E),
+| 3 updates each (+26 the count, +28 the frame, both cleared at its set-up;
+| dragon.c starts it on 11; the set-up's `clr.w 30(a4)` is gone).
+    .global fire_anim
+fire_anim:
+    move.w  %d0,2(%a4)
+    moveq   #0,%d0
+    move.b  28(%a4),%d0
+    addi.w  #11,%d0
+    move.w  %d0,30(%a4)
+    addq.b  #1,26(%a4)
+    cmpi.b  #3,26(%a4)
+    bcs.s   1f
+    clr.b   26(%a4)
+    addq.b  #1,28(%a4)
+    cmpi.b  #3,28(%a4)
+    bcs.s   1f
+    clr.b   28(%a4)
+1:  rts
 
 | C: long sk_floor(void *slot): the port's floor probe for the slot's size
 | class (+25) at its x/y ($107ED6 -> $85D2, the arcade's $8CA7; the terrain

@@ -30,6 +30,7 @@ void dma_vram(u32 src, u16 bytes, u16 vram);
 #define SCORE_SRC 0x255B74      /* the port's ROM copy of its score tiles ($544-$54B) */
 #define SKULL_T   0x524         /* stage 5: the skulls' 8 standing pieces */
 #define FIRE_T    0x544         /* stage 5: the devils' fireball */
+#define FIRE9_T   0x544         /* the dragon's fire: virtual tiles (t9_frames 11-13) */
 
 static u8 *sb_owner[2];         /* the Satan slot each buffer is drawn for */
 static const u16 *sb_want[2];   /* the art of the pose last drawn (0 none) */
@@ -513,7 +514,11 @@ static int burst(Spr *o, const u8 *p, const u16 *cam, int j)
  * the skull asleep, $A7, and rising, $A2 $A3 / $A4 $A5; also the dragon's
  * fire in stages 3, 4 and 6), 3-5 the skull standing up ($CE1A: A8 A0 A9 A1,
  * AA A2 AB A3, AC A4 AD A5; the new pieces in SKULL_T), 6-10 the burst (BURST
- * above) for skull.c to show while it dies. Count, then dx, dy, attribute. */
+ * above) for skull.c to show while it dies, 11-13 the dragon's fire (the
+ * arcade's $7C-$7E, dfire_art; dragon.c sets 11, glue.s fire_anim steps
+ * them): virtual tiles FIRE9_T, which skull_hook (bigman.s) puts at $4A0 in
+ * stages 3 and 4 (dfire_load) and through the piece cache in stage 6.
+ * Count, then dx, dy, attribute. */
 const u16 *const skull_pieces = skull_art;     /* bmart.c, stage 6 */
 #define SK(a, b, c, d) 4, -16, 16, a, -16, 0, b, 0, 16, c, 0, 0, d
 const s16 t9_frames[] = {
@@ -525,8 +530,10 @@ const s16 t9_frames[] = {
     SK(SKULL_T + 24, 0x4AC, SKULL_T + 28, 0x4B0),
     SK(0x4B28, 0x4B2C, 0x4B20, 0x4B24), SK(0x4B38, 0x4B3C, 0x4B30, 0x4B34),
     SK(0x4B48, 0x4B4C, 0x4B40, 0x4B44), SK(0x4B58, 0x4B5C, 0x4B50, 0x4B54),
-    SK(0x4B68, 0x4B2C, 0x4B60, 0x4B24) };
-const s16 t9_offs[11] = { 0, 8, 22, 36, 62, 88, 114, 140, 166, 192, 218 };
+    SK(0x4B68, 0x4B2C, 0x4B60, 0x4B24),
+    1, -8, 8, FIRE9_T, 1, -8, 8, FIRE9_T + 4, 1, -8, 8, FIRE9_T + 8 };
+const s16 t9_offs[14] = { 0, 8, 22, 36, 62, 88, 114, 140, 166, 192, 218, 244, 252, 260 };
+const u16 *const dfire_pieces = dfire_art;     /* bmart.c, stage 6 */
 
 /* $11C15E in stages 4 and 5, a dying devil (the port's count +36: 21 down to 1) */
 int pd_burst(u8 *p, const u16 *cam, Spr *o)
@@ -604,6 +611,9 @@ void stone_load(void)
 {
     int k;
     if (RAM8(0xFFC512) == 2) vram_copy(tower_art, 2 * 64, 0x6C0);       /* the fire towers' shot */
+    /* the dragon's fire: stages 3 and 4 have no skulls, so their tiles ($A7, $A2-$A5 at $4A0-$4B3,
+     * drawn by nothing but type 9: VRAM scans of both stages in each mode) hold it */
+    if (RAM8(0xFFC512) == 2 || RAM8(0xFFC512) == 3) vram_copy(dfire_art, 3 * 64, 0x4A0);
     if (RAM8(0xFFC512) != 1) return;
     VDP_CTRLL = VRAM_W(STONE_T * 32);
     for (k = 0; k < 128; k++) VDP_DATA = stone_tiles[k];

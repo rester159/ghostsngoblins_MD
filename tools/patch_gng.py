@@ -902,7 +902,12 @@ def install_bossart(rom, sym):
     # stage 5's skulls drawn as the arcade's (type 9 there), and both their and
     # the devils' deaths with the burst
     expect(rom, 0x107642, bytes.fromhex('0c420003'), 'type 9 frame count')
-    put(rom, 0x107642, bytes.fromhex('0c42000b'))
+    put(rom, 0x107642, bytes.fromhex('0c42000e'))
+    # the dragon's fire animated with the arcade's fireball (t9_frames 11-13)
+    expect(rom, 0x107576, bytes.fromhex('39400002426c001e'), 'type 9 move: y, frame 0')
+    put(rom, 0x107576, jsr(sym['fire_anim']) + b'\x4e\x71')
+    expect(rom, 0x107522, bytes.fromhex('426c001e'), 'type 9 set-up: frame 0')
+    put(rom, 0x107522, b'\x4e\x71' * 2)
     for at, old, new in ((0x10764E, 0x23CA3C, 't9_offs'), (0x107658, 0x23CA18, 't9_frames')):
         expect(rom, at, be32(old), 'type 9 frame tables')
         put(rom, at, be32(sym[new]))

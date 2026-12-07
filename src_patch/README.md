@@ -251,7 +251,7 @@ Without `--features` the patcher produces the compatibility-only ROM.
 | `$10C99A` | type-2 handler `jmp $11C5C2` | `jmp petite_entry`: states 0 and 1 -> `petite_update` (`petite.c`), 2 and 3 the port's |
 | `$72B6`, `$72F2` | type-6 shot set-up `jsr $7442` (aim) / its move `lea $29238,a1` | `petite_shot_aim`, `petite_shot_vel_sel`: a devil's fireball (+8 = `$D8`) keeps its direction and moves at the arcade's shot-8 speeds |
 | `$11AFF0` | type-2 death (stages 3-6): `jsr $B7F2`, 36 frames | `jsr $B7B2` (sound `$14`), 21 frames |
-| `$110452` | type-9 entry (`tst.b 4(a4)` / `beq.s`) | `jmp skull_entry`: stage 5, states 0-2 -> `skull_update` (`skull.c`); the asleep wake test in the glue |
+| `$110452` | type-9 entry (`tst.b 4(a4)` / `beq.s`) | `jmp skull_entry`: stage 5, states 0-2 -> `skull_update` (`skull.c`); the asleep wake test in the glue; the dragon's fire (marked `+44` = `$D981`) keeps the port's mover |
 | `$11086A` | the Satan's draw (`tst.b 4(a4)` / `beq.w`) | `jmp sat_draw_hook` -> `sat_draw` (`bossart.c`): its frames from per-Satan pose buffers (tiles `$500`/`$524`) |
 | `$11051A` | end of its art load `$1104FC` (`movem` / `rts`) | `jmp sat_load_tail` -> `sat_art_init`: buffers reset; the star (`$5F4`), in stage 5 the skulls' poses (`$524`) and the fireball (`$544`) |
 | `$11721C` | type-6 shot frame check (`cmpi.w #8,d2` / `bcc.w`) | `jmp star_sel`: a Satan's shot as the star, a stage 5 devil's fireball as `$F7` |
@@ -267,7 +267,8 @@ Without `--features` the patcher produces the compatibility-only ROM.
 | `$B12` | the VRAM copy's first 3 instructions | `jmp b12_tick`: while the opening's stage start loads, 64 words at a time with the sound driver's tick at each VBlank |
 | `$B470` | `tst.b $FFC57F` / `bne` / `jsr $8812` (a stage start's music) | `jmp music_hook`: skipped when the opening's stage start has started it already |
 | `$1115D6` (`hook_end_vbl`, `ending_glue.s`) | with the princess scene's tile upload | also `prin_cram`: her colours to palette line 2 |
-| `$107642`, `$10764E`, `$107658` | type-9 draw: frame count 3, offsets `$23CA3C`, frames `$23CA18` | 11, `t9_offs`, `t9_frames` (`bossart.c`): the port's 3 frames, the skull standing up, the burst |
+| `$107642`, `$10764E`, `$107658` | type-9 draw: frame count 3, offsets `$23CA3C`, frames `$23CA18` | 14, `t9_offs`, `t9_frames` (`bossart.c`): the port's 3 frames, the skull standing up, the burst, the dragon's fireball |
+| `$107576`, `$107522` | type-9 mover: `move.w d0,2(a4)` + `clr.w 30(a4)`; its set-up's `clr.w 30(a4)` | `jsr fire_anim` + nop (`skull_glue.s`): the fireball's frames 11-13; nops |
 | `$11C15E` | type-2 draw (`cmpi.b #1,$FFC512`) | `jmp pd_draw_hook`: a dying devil in stage 5 -> the burst (`pd_burst`) |
 | `$11C256`, `$11C09E`, `$10CE00` | devil frame count (`cmp.w $10E9A6`) | `cmp.w #47`: frames 41-46 added (`$FD`-`$FF` both ways) |
 | `$11C26E`, `$10CE16`; `$11C0A8` | devil frame art (`$10D526` + 128 n); its entry (`$10D392` -> `$10D3E4`) | `jsr pd_src_hook`; `jsr pd_entry_hook`: the port's 41 frames, then `bossart.c`'s |
