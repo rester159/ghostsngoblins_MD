@@ -1,4 +1,4 @@
-MEGA GHOSTS'N GOBLINS  -  V0.8.6 ALPHA
+MEGA GHOSTS'N GOBLINS  -  V0.8.7 ALPHA
 rester159, 2026
 ==================================
 
@@ -7,8 +7,23 @@ run on real hardware and accurate emulators, faster, with 2-player co-op as
 Maximo and two campaigns as Firebrand, the Red Arremer. Formerly Ghosts'n
 Goblins MD.
 
-File: MegaGhosts'nGoblins_Alpha_0.8.6.bin  (4 MiB, regions J/U/E, NTSC and PAL)
-SHA-1: a1a55d776e6fa06b21419cbde57cf5e26d1b94da
+File: MegaGhosts'nGoblins_Alpha_0.8.7.bin  (4 MiB, regions J/U/E, NTSC and PAL)
+SHA-1: ee7d5bc5dc88c94fd693b53ec173e8abeea54c7e
+
+
+NEW AND FIXED IN V0.8.7
+-----------------------
+- Fewer scrolling stalls: the sound driver and the enemy updates take
+  less time, so the screen holds still for a frame much less often while
+  it scrolls. In a test run through stage 2, held frames went from 337 to
+  107 of about 1,200. Stage 3 improves too. Stage 6 is still busy.
+- Stage 6: all the skulls wake. With more than eight skulls in the
+  stage, the extra ones near Arthur never rose.
+- The dragon breathes the arcade's fireball, not a sleeping skull.
+- Big Men (stage 5) play their own animations: they face Arthur when
+  they throw, and their pauses and downward throw show the right poses.
+- Stage 1: the tombstones no longer jump 1-2 pixels off the ground on a
+  held frame.
 
 
 NEW IN V0.8.6
