@@ -677,6 +677,9 @@ def install_speed(rom, sym):
     """Co-op speed (speed.s; Fixed 82): slot loops in fewer cycles, the same RAM and VDP writes."""
     jmp = lambda a: b'\x4e\xf9' + be32(a)
     # the sound driver's YM writes: buffered during its tick, one bus request at the end
+    # ... and the sequencer's writes in one loop, the cache's common case inline
+    expect(rom, 0x11C8FC, bytes.fromhex('70001019720012197400141948e71c80'), 'sequencer write loop')
+    put(rom, 0x11C8FC, jmp(sym['seq_writes']))
     expect(rom, 0x11C6E6, bytes.fromhex('40e746fc2700'), 'sound tick entry')
     put(rom, 0x11C6E6, jmp(sym['ym_begin']))
     expect(rom, 0x11C736, bytes.fromhex('4cdf3fff46df4e75'), 'sound tick exit')

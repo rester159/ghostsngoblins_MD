@@ -737,20 +737,25 @@ ym_q:
     bcc.w   ym_flush
     rts
 
-| The buffer into the ring, as $11CB5C would have put each entry.
+| The buffer into the ring, as $11CB5C would have put each entry: the ring's
+| free entries are worked out once (write index d3, read index d2: full when
+| d3 + 1 = d2) and runs of entries copied up to them or to the ring's end
+| (index 255, then $A01200 again); a full ring is waited on as there.
 ym_flush:
-    movem.l %d0-%d5/%a0-%a1,-(%sp)
+    movem.l %d0-%d6/%a0-%a2,-(%sp)
     lea     YMQ_BUF,%a1
-    cmpa.l  YMQ_P,%a1
+    movea.l YMQ_P,%a2
+    cmpa.l  %a2,%a1
     beq.w   9f
     jsr     0x11CD24                | take the Z80 bus
     movea.l 0xFF8408,%a0
+    moveq   #0,%d3
     move.b  0xA01000,%d3
     move.b  0xA01001,%d2            | the Z80 is stopped while we hold its bus
 1:  move.w  #0xFFF,%d5
-2:  move.b  %d3,%d4
-    addq.b  #1,%d4
-    cmp.b   %d2,%d4
+2:  move.b  %d2,%d4
+    sub.b   %d3,%d4
+    subq.b  #1,%d4                  | free entries
     bne.s   3f
     move.b  %d3,0xA01000            | full: what's in so far, then wait
     move.l  %a0,0xFF8408
@@ -762,13 +767,30 @@ ym_flush:
     dbf     %d5,2b
     move.l  #0x9C,0xFFC9DC
     jmp     0xB56
-3:  move.b  (%a1)+,(%a0)+
+3:  moveq   #0,%d6
+    move.b  %d4,%d6                 | k = min(free, to the ring's end, left)
+    move.w  #256,%d0
+    sub.w   %d3,%d0
+    cmp.w   %d0,%d6
+    bls.s   4f
+    move.w  %d0,%d6
+4:  move.l  %a2,%d0
+    sub.l   %a1,%d0
+    divu    #3,%d0
+    cmp.w   %d0,%d6
+    bls.s   6f
+    move.w  %d0,%d6
+6:  add.w   %d6,%d3
+    subq.w  #1,%d6
+7:  move.b  (%a1)+,(%a0)+
     move.b  (%a1)+,(%a0)+
     move.b  (%a1)+,(%a0)+
-    move.b  %d4,%d3
-    bne.s   4f
+    dbf     %d6,7b
+    cmpi.w  #256,%d3
+    bcs.s   8f
+    moveq   #0,%d3
     lea     0xA01200,%a0
-4:  cmpa.l  YMQ_P,%a1
+8:  cmpa.l  %a2,%a1
     bcs.s   1b
     move.l  %a0,0xFF8408
     move.b  %d3,0xA01000
@@ -776,7 +798,7 @@ ym_flush:
     move.b  0xA01001,0xFF8401
     jsr     0x11CD3E                | give it back
     move.l  #YMQ_BUF,YMQ_P
-9:  movem.l (%sp)+,%d0-%d5/%a0-%a1
+9:  movem.l (%sp)+,%d0-%d6/%a0-%a2
     rts
 
 | $11CADC (patch_gng.py points the jmp here instead of glue.s sound_scan):
@@ -1023,3 +1045,88 @@ ter_row:
     dbf     %d7,2b
 9:  movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+
+| ---------------------------------------------------------------------------
+| The sequencer's register writes ($11C8B4, each of the four music/effect
+| groups; a stream entry is (part, register, value)). $11C8FC: `jmp
+| seq_writes` over `moveq #0,d0` / `move.b (a1)+,d0` / `moveq #0,d1`. Each
+| entry saved d3-d5/a0, called the cache update ($11C990 for group 0: the
+| value cached at $FF8410 and its valid bit at $FF8610; $11C9DC for the
+| others: the register's restore request at $FF8650; $28, key on, through
+| $11CA20 into $FF8690/$FF8698; $2A and $2B left alone), restored them, went
+| through ym_q into the buffer and counted the write at $FF83EC. Now one loop
+| does that with the cache's common case inline ($28 still calls the
+| original). The registers at the end are the loop's: d0-d2 the last entry,
+| d3 = $FFFF, d4 and a0 as they were. Outside the tick (no buffer) the
+| original loop runs.
+    .global seq_writes
+seq_writes:
+    cmpi.w  #0x594D,YMQ_ON
+    beq.s   1f
+0:  moveq   #0,%d0                  | the original loop, as it was
+    move.b  (%a1)+,%d0
+    moveq   #0,%d1
+    move.b  (%a1)+,%d1
+    moveq   #0,%d2
+    move.b  (%a1)+,%d2
+    movem.l %d3-%d5/%a0,-(%sp)
+    tst.w   %d5
+    bne.s   2f
+    jsr     0x11C990
+    bra.s   3f
+2:  jsr     0x11C9DC
+3:  movem.l (%sp)+,%d3-%d5/%a0
+    jsr     0x11CB5C
+    addq.l  #1,0xFF83EC
+    dbf     %d3,0b
+    jmp     0x11C92C
+1:  movem.l %d4/%d6/%a0/%a3,-(%sp)
+    movea.l YMQ_P,%a3
+4:  moveq   #0,%d0
+    move.b  (%a1)+,%d0
+    moveq   #0,%d1
+    move.b  (%a1)+,%d1
+    moveq   #0,%d2
+    move.b  (%a1)+,%d2
+    cmpi.b  #0x28,%d1
+    beq.s   8f
+    cmpi.b  #0x2A,%d1
+    beq.s   6f
+    cmpi.b  #0x2B,%d1
+    beq.s   6f
+    move.w  %d0,%d6
+    lsl.w   #8,%d6
+    move.b  %d1,%d6                 | part * 256 + register
+    move.w  %d6,%d4
+    lsr.w   #3,%d4
+    tst.w   %d5
+    bne.s   5f
+    lea     0xFF8410,%a0
+    move.b  %d2,(%a0,%d6.w)
+    lea     0xFF8610,%a0
+    bset    %d6,(%a0,%d4.w)         | bit d6 & 7 (a bset on memory takes it mod 8)
+    bra.s   6f
+5:  lea     0xFF8650,%a0
+    bset    %d6,(%a0,%d4.w)
+6:  move.b  %d0,(%a3)+
+    move.b  %d1,(%a3)+
+    move.b  %d2,(%a3)+
+    cmpa.l  #YMQ_END,%a3
+    bcs.s   7f
+    move.l  %a3,YMQ_P
+    bsr.w   ym_flush
+    movea.l YMQ_P,%a3
+7:  addq.l  #1,0xFF83EC
+    dbf     %d3,4b
+    move.l  %a3,YMQ_P
+    movem.l (%sp)+,%d4/%d6/%a0/%a3
+    jmp     0x11C92C
+8:  movem.l %d3-%d5/%a0,-(%sp)      | key on: the original's
+    tst.w   %d5
+    bne.s   9f
+    jsr     0x11C990
+    movem.l (%sp)+,%d3-%d5/%a0
+    bra.s   6b
+9:  jsr     0x11C9DC
+    movem.l (%sp)+,%d3-%d5/%a0
+    bra.s   6b

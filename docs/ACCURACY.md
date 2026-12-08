@@ -1615,6 +1615,11 @@ They stay as they are; each note says why.
   and handlers, 1-4 lines each, already table-driven since Fixed 82). `item_guard` (~3 lines with an item out) is
   cheaper now; the Petite Devils' handler (~4 lines each, a byte-level port of the arcade's) and the pad routine (~3)
   are what's left of the port's own code.
+  The long tail was mostly the sound driver: a tick that loads a voice sends ~150 YM writes, each through a register
+  save, the cache routine and the write queue (~460 cycles a write), and the queue's flush checked for a full ring on
+  each one. Both are one loop each now (`speed.s` `seq_writes`, `ym_flush`): the longest updates of the walks went
+  from ~440-490 lines to ~340-370 (stage 1, stage 2). The held-frame counts barely moved (stage 1 228 -> 280, stage 2
+  302 -> 271): the runs diverge after ~200 updates, and before that the new build is never slower.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never
