@@ -1649,6 +1649,10 @@ They stay as they are; each note says why.
   passes' slot heads: stage 3's walks 522 of 1,320 held, stage 6's 329 of 455 (was 337 of 449). Stage 6's enemy pass
   is still ~112 lines an update on the console, spread over handlers that already have their fast paths (the
   dragon's nodes, the skulls, the type-5 copies, ~10 lines of the slot loop itself).
+  Stage 6's own copy of the object pass (inline at `$111248`, `obj_pass6`) took the inline view test too: the walks'
+  update median 256-260 -> 250-255 lines, but the frames held stayed (557 of 672 moving): stage 6's p90 is ~320,
+  the long updates (the woken skulls, Fixed 123, the dragon and the Satans) hold the frames, and each remaining
+  piece is 1-3 lines.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never
