@@ -344,15 +344,26 @@ void skull_host(u8 *img, const SkCtx *x)
 typedef struct { u8 *slot; u8 s[48]; } Rec;
 static Rec rec[NREC];
 
-/* The skull's record, else the first one free (or the first). Two passes: the
- * free test is only made when the slot has none (once per skull). */
+/* A skull asleep (state 0 with skull_entry's mark) keeps nothing in its image
+ * that its first update didn't put there (it doesn't move until it wakes), so
+ * its record can go to another skull and be built again when it is needed. */
+static int asleep(const u8 *q) { return q[7] == 0 && q[8] == 0x5A; }
+
+/* The skull's record, else the first one free, else the first held by a
+ * sleeping skull (else the first). The free tests are only made when the slot
+ * has none. Stage 6 has 11 skulls: with only free records taken, the 9th and
+ * later ones near Arthur took the first record from each other every update
+ * and were set up asleep again each time, so they never woke. */
 static Rec *bind(u8 *p, int *fresh)
 {
-    Rec *r, *k = rec;
+    Rec *r, *k = 0;
     for (r = rec; r < rec + NREC; r++)
         if (r->slot == p) { *fresh = 0; return r; }
     for (r = rec; r < rec + NREC; r++)
         if (!r->slot || r->slot[10] != 9 || !r->slot[4]) { k = r; break; }
+    if (!k)
+        for (r = rec, k = rec; r < rec + NREC; r++)
+            if (asleep(r->slot)) { k = r; break; }
     k->slot = p;
     *fresh = 1;
     return k;
@@ -394,12 +405,13 @@ void skull_update(u8 *p, const u8 *a)
     x.ax = ((const u16 *)a)[2]; x.ay = ((const u16 *)a)[24];
     c = &x;
     if (fresh || (p[7] == 0 && ST0 != 0)) {
-        for (k = 0; k < 48; k++) s[k] = 0;
+        for (k = 0; k < 48; k += 4) st32(s + k, 0);
         s[0] = p[4];
         s[2] = p[6];
         s[6] = p[17]; s[7] = p[18]; s[8] = p[19];
         s[9] = p[21]; s[10] = p[22]; s[11] = p[23];
         X(5) = 9;
+        if (fresh && asleep(p)) skull_step(p);  /* its first update: asleep again */
     }
     ONS = p[5];
     skull_step(p);

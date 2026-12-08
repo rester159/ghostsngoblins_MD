@@ -1455,6 +1455,18 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     stage 1-2 snapshots, 300 updates each with random input: RAM, VDP writes and YM ring bytes identical. Stages 1-6
     x 1P/co-op/Firebrand benched with no fault.
 
+123. **Stage 6's skulls all wake** (`skull.c` `bind`, Fixed 52). Found while profiling stage 6's stalls: every call of
+    `skull_update` there set its skull up from scratch. `skull.c` keeps the arcade's slot image for 8 skulls; stage 6
+    has 11 (stage 5 has 6). A skull with no record took a free one, else the first: with all 8 held by live skulls,
+    the 9th and later ones that came near Arthur took the first record from each other on every update, each was
+    set up asleep again, and none of them ever woke (from the stage 6 snapshot of the walk, 6 updates with Arthur
+    next to skulls 37-39: none woke; now all three do, as in the arcade). A sleeping skull's image is only what its
+    first update puts there (it doesn't move until it wakes), so now a skull with no record takes a free one, else
+    one held by a sleeping skull, and one already marked asleep (`+7` = 0, `+8` = `$5A`) has its image built and
+    its first update run again before the wake test. Stage 5 is unchanged (`test_ab.py`, 24 snapshots, RAM and VDP
+    writes identical). Stage 6 holds more frames now (the walks of the Open entry, jumps every 50/60/70 frames: 485
+    of 680 moving frames held -> 548 of 676), the woken skulls being the work the arcade does.
+
 ## Matching (audited)
 
 - **Tombstone boxes against their art** (reported on V0.7: drawn in one place, solid slightly to the right).
