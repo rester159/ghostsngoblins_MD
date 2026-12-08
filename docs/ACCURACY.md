@@ -1611,6 +1611,10 @@ They stay as they are; each note says why.
   as many frames as before (stage 1 297 -> 268, stage 2 326 -> 371 over the three walks). Most of stage 2's held
   frames come after an update that ran past the VBlank: the next one starts in the picture. Only less work per
   update helps there.
+  Stage 2's remaining work is spread thin (`uc_profile.py`: the largest single pieces are the enemy pass's slot loop
+  and handlers, 1-4 lines each, already table-driven since Fixed 82). `item_guard` (~3 lines with an item out) is
+  cheaper now; the Petite Devils' handler (~4 lines each, a byte-level port of the arcade's) and the pad routine (~3)
+  are what's left of the port's own code.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never
