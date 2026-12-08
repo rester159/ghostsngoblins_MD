@@ -65,11 +65,8 @@ static void st32(u8 *p, u32 v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; 
 #define ld32(p) (*(const u32 *)(p))
 #define st32(p, v) (*(u32 *)(p) = (v))
 #endif
-/* 24-bit values (16.8) at an even (e) or odd (o) offset, kept to 24 bits */
-static u32 ld24e(const u8 *p) { return (u32)ld16(p) << 8 | p[2]; }
-static void st24e(u8 *p, u32 a) { st16(p, a >> 8); p[2] = a; }
-static u32 ld24o(const u8 *p) { return (u32)p[0] << 16 | ld16(p + 1); }
-static void st24o(u8 *p, u32 a) { p[0] = a >> 16; st16(p + 1, a); }
+/* 24-bit values (16.8): x at s + 6 (the top of the long there), y at s + 9 (the
+ * low 24 bits of the long at s + 8), each kept to 24 bits */
 #define XI ld16(s + 6)
 #define YI rd16(s + 9)
 
@@ -131,7 +128,12 @@ static void anim(void)                  /* $9074 */
 }
 
 /* the vertical speed: X+$A..$D, 16.16; y (16.8) += its top 24 bits */
-static void y_step(void) { st24o(s + 9, ld24o(s + 9) + (ld32(&X(0x0A)) >> 8)); }
+/* (the long at s + 8's top byte is x's fraction, kept) */
+static void y_step(void)
+{
+    u32 l = ld32(s + 8);
+    st32(s + 8, (l & 0xFF000000) | ((l + (ld32(&X(0x0A)) >> 8)) & 0xFFFFFF));
+}
 static void pull(u16 g)                 /* SUBD #g on X+$C, borrow into X+$A */
 {
     st32(&X(0x0A), ld32(&X(0x0A)) - g);
@@ -146,7 +148,8 @@ static void fall(void)                  /* $CD08 */
 
 static void hop_move(void)              /* $CDF6 */
 {
-    st24e(s + 6, ld24e(s + 6) + (u32)(long)VX[DIR < 5 ? DIR : 4]);
+    /* x + v in the top 24 bits; the low byte (y's top) unchanged */
+    st32(s + 6, ld32(s + 6) + ((u32)(long)VX[DIR < 5 ? DIR : 4] << 8));
     y_step();
     anim();
 }
@@ -181,7 +184,7 @@ static void arc_y(u8 ph)                /* $CEF3 */
 
 static void leap_x(void)                /* $CEA5 */
 {
-    st24e(s + 6, ld24e(s + 6) + ld24e(&X(0x1A)));
+    st32(s + 6, ld32(s + 6) + (ld32(&X(0x1A)) & 0xFFFFFF00));    /* as hop_move */
 }
 
 static void rise(void)                  /* 1/0 */
@@ -418,8 +421,9 @@ void skull_update(u8 *p, const u8 *a)
     p[7] = ST0;
     p[8] = ST0 == 0 && ST1 == 1 ? 0x5A : 0;  /* asleep: skull_entry's own wake test */
     p[9] = 0;
-    p[16] = 0; p[17] = s[6]; p[18] = s[7]; p[19] = s[8];
-    p[20] = 0; p[21] = s[9]; p[22] = s[10]; p[23] = s[11];
+    /* p[16..19] = 0, s[6..8] and p[20..23] = 0, s[9..11] (both even) */
+    st32(p + 16, ld32(s + 6) >> 8);
+    st32(p + 20, ld32(s + 8) & 0xFFFFFF);
     ((u16 *)p)[0] = XI;                     /* the slot is word aligned */
     ((u16 *)p)[1] = YI;
     p[24] = DIR;

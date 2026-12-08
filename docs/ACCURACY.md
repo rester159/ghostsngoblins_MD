@@ -1465,7 +1465,10 @@ x/y, `$FFE000` the 30 objects (48 bytes: x, y, +4 live, +10 type).
     one held by a sleeping skull, and one already marked asleep (`+7` = 0, `+8` = `$5A`) has its image built and
     its first update run again before the wake test. Stage 5 is unchanged (`test_ab.py`, 24 snapshots, RAM and VDP
     writes identical). Stage 6 holds more frames now (the walks of the Open entry, jumps every 50/60/70 frames: 485
-    of 680 moving frames held -> 548 of 676), the woken skulls being the work the arcade does.
+    of 680 moving frames held -> 548 of 676), the woken skulls being the work the arcade does. Their x/y steps and
+    the write-back to the slot are long operations now (the 24-bit x is the top of the long at +6, y the low 24 bits
+    of the one at +8): ~0.8 estimated lines less an update with three awake, the same RAM and VDP writes (`test_ab.py`,
+    300 updates from 72 stage 5-6 snapshots, 1P, co-op and Firebrand).
 
 ## Matching (audited)
 
