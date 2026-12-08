@@ -683,7 +683,7 @@ def install_speed(rom, sym):
     put(rom, 0x9B52, jmp(sym['obj_pass1']))
     expect(rom, 0x9D66, bytes.fromhex('48e7fff847f900ffb140'), 'object pass 2')
     put(rom, 0x9D66, jmp(sym['obj_pass2']))
-    expect(rom, 0x106D10, bytes.fromhex('48e70f9e0c79000200ffcd78'), 'object pass, stages 3-6')
+    expect(rom, 0x106D10, bytes.fromhex('48e70f9e0c79000200ffcd78'), 'object pass, stage 3')
     put(rom, 0x106D10, jmp(sym['obj_pass3']))
     expect(rom, 0x11C8FC, bytes.fromhex('70001019720012197400141948e71c80'), 'sequencer write loop')
     put(rom, 0x11C8FC, jmp(sym['seq_writes']))

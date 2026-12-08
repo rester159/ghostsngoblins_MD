@@ -1348,7 +1348,7 @@ obj_pass2:
     movem.l (%sp)+,%d0-%a4
     rts
 
-| $106D10 (`jmp obj_pass3`): stages 3-6's copy of $9B52, with kinds 1 (type
+| $106D10 (`jmp obj_pass3`): stage 3's copy of $9B52, with kinds 1 (type
 | 3: $106276) and 5 ($106A66, its 4-update phase) as well. The kind 0 slots
 | of type 2-3 waiting off the screen take obj_pass1's inline test; the rest
 | run the original's body (copied; $106DFC, the 16th-update call, is called

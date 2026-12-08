@@ -1627,7 +1627,7 @@ They stay as they are; each note says why.
   view test. That test is inline now (~7 estimated lines a stage 2 update). The stage 2 walks: frames held with the
   camera moving 337 of 1,195 (28%) -> 107 of 1,221 (9%); update median 241-242 -> 237-239 lines, p90 266-269 ->
   257-260.
-  Stages 3-4's copy of the first pass (`$106D10`, `obj_pass3`) the same way: stage 3's walks (jumps every 50 and 70
+  Stage 3's copy of the first pass (`$106D10`, `obj_pass3`) the same way: stage 3's walks (jumps every 50 and 70
   frames) held 584 moving frames of 1,307 instead of 640 of 1,298. Walks of the other stages (1,200 frames, jumps every
   60): stage 1 118 of 984 held, stage 3 322 of 667, stage 4 3 of 111, stage 5 27 of 449, stage 6 150 of 227.
 
