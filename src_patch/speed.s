@@ -813,15 +813,19 @@ scan_fast:
     lea     0xFF8650,%a1            | request bits, 512
     lea     0xFF8410,%a2            | cached values; their valid bits at +$200
     moveq   #0,%d6
+    suba.l  %a0,%a0                 | a0: the buffer's next byte in the tick, 0 outside
+    cmpi.w  #0x594D,YMQ_ON
+    bne.s   1f
+    movea.l YMQ_P,%a0
 1:  tst.l   (%a1,%d6.w)
     bne.s   2f
     addq.w  #4,%d6
     cmpi.w  #64,%d6
     bcs.s   1b
-    jmp     0x11CB28
+    bra.w   scan_end
 2:  moveq   #3,%d7
 3:  move.b  (%a1,%d6.w),%d4
-    beq.s   7f
+    beq.w   7f
     clr.b   (%a1,%d6.w)
     move.w  %d6,%d0
     addi.w  #0x200,%d0
@@ -837,28 +841,57 @@ scan_fast:
     btst    %d5,%d0
     beq.s   41f
     addq.w  #4,%d5                  | $A4+c, then $A0+c
-    bsr.s   sendc
+    bsr.w   sendc
     subq.w  #4,%d5
-    bsr.s   sendc
+    bsr.w   sendc
 41: addq.w  #1,%d5
     cmpi.w  #3,%d5
     bcs.s   4b
     andi.b  #0x88,%d4               | bits 3 and 7 are left
 5:  and.b   %d3,%d4
     beq.s   7f
-    moveq   #-1,%d5
+    move.l  %a0,%d0
+    beq.s   60f
+    andi.w  #0xFF,%d4               | in the tick: each set bit, lowest first, straight
+    move.w  %d6,%d2                 | into the buffer
+    lsl.w   #3,%d2
+65: moveq   #0,%d5
+    move.b  lowbit(%pc,%d4.w),%d5
+    bclr    %d5,%d4
+    move.w  %d2,%d1
+    or.w    %d5,%d1                 | the register: byte * 8 + bit
+    move.w  %d1,%d0
+    lsr.w   #8,%d0
+    move.b  %d0,(%a0)+
+    move.b  %d1,(%a0)+
+    move.b  (%a2,%d1.w),(%a0)+
+    cmpa.l  #YMQ_END,%a0
+    bcs.s   66f
+    move.l  %a0,YMQ_P
+    bsr.w   ym_flush
+    movea.l YMQ_P,%a0
+66: tst.b   %d4
+    bne.s   65b
+    bra.s   7f
+60: moveq   #-1,%d5
 6:  addq.w  #1,%d5
     btst    %d5,%d4
     beq.s   6b
     bclr    %d5,%d4
-    bsr.s   sendv
+    bsr.w   sendv
     tst.b   %d4
     bne.s   6b
 7:  addq.w  #1,%d6
     dbf     %d7,3b
     cmpi.w  #64,%d6
-    bcs.s   1b
-    jmp     0x11CB28
+    bcs.w   1b
+    bra.w   scan_end
+lowbit:                             | the lowest set bit of each byte value
+    .byte   0
+    .irp    v, 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255
+    .byte   -(((\v & 1) == 0) + ((\v & 3) == 0) + ((\v & 7) == 0) + ((\v & 15) == 0) + ((\v & 31) == 0) + ((\v & 63) == 0) + ((\v & 127) == 0))
+    .endr
+    .even
 
 sendc:
     btst    %d5,%d3
@@ -867,17 +900,19 @@ sendv:                              | id = byte * 8 + bit
     move.w  %d6,%d1
     lsl.w   #3,%d1
     or.w    %d5,%d1
-    cmpi.w  #0x594D,YMQ_ON
-    bne.s   8f
-    movea.l YMQ_P,%a0               | in the tick (always, from $11CAB8): ym_q's buffering inline
-    move.w  %d1,%d0
+    move.l  %a0,%d0
+    beq.s   8f
+    move.w  %d1,%d0                 | in the tick (always, from $11CAB8): ym_q's buffering inline
     lsr.w   #8,%d0
     move.b  %d0,(%a0)+
     move.b  %d1,(%a0)+
     move.b  (%a2,%d1.w),(%a0)+
-    move.l  %a0,YMQ_P
     cmpa.l  #YMQ_END,%a0
-    bcc.w   ym_flush
+    bcc.s   7f
+    rts
+7:  move.l  %a0,YMQ_P
+    bsr.w   ym_flush
+    movea.l YMQ_P,%a0
     rts
 8:  moveq   #0,%d2
     move.b  (%a2,%d1.w),%d2
@@ -886,6 +921,11 @@ sendv:                              | id = byte * 8 + bit
     andi.w  #0xFF,%d1
     jmp     0x11CB5C
 9:  rts
+scan_end:
+    move.l  %a0,%d0
+    beq.s   1f
+    move.l  %a0,YMQ_P
+1:  jmp     0x11CB28
 
 | ---------------------------------------------------------------------------
 | terrain.c's column() and row(): the collision ring's cells as the arcade
@@ -1080,34 +1120,35 @@ seq_writes:
     addq.l  #1,0xFF83EC
     dbf     %d3,0b
     jmp     0x11C92C
-1:  movem.l %d4/%d6/%a0/%a3,-(%sp)
+1:  movem.l %d4/%d6/%a0/%a2-%a3,-(%sp)
+    move.w  %d3,-(%sp)              | entries - 1, for $FF83EC at the end
     movea.l YMQ_P,%a3
+    lea     0xFF8650,%a0            | group 1-3: the restore requests
+    tst.w   %d5
+    bne.s   12f
+    lea     0xFF8410,%a0            | group 0: the cached values
+12: lea     0xFF8610,%a2            | ... and their valid bits
 4:  moveq   #0,%d0
     move.b  (%a1)+,%d0
     moveq   #0,%d1
     move.b  (%a1)+,%d1
     moveq   #0,%d2
     move.b  (%a1)+,%d2
-    cmpi.b  #0x28,%d1
-    beq.s   8f
-    cmpi.b  #0x2A,%d1
-    beq.s   6f
-    cmpi.b  #0x2B,%d1
-    beq.s   6f
-    move.w  %d0,%d6
+    move.b  %d1,%d6
+    subi.b  #0x28,%d6
+    cmpi.b  #3,%d6
+    bls.s   10f                     | $28-$2B
+11: move.w  %d0,%d6
     lsl.w   #8,%d6
     move.b  %d1,%d6                 | part * 256 + register
     move.w  %d6,%d4
     lsr.w   #3,%d4
     tst.w   %d5
     bne.s   5f
-    lea     0xFF8410,%a0
     move.b  %d2,(%a0,%d6.w)
-    lea     0xFF8610,%a0
-    bset    %d6,(%a0,%d4.w)         | bit d6 & 7 (a bset on memory takes it mod 8)
+    bset    %d6,(%a2,%d4.w)         | bit d6 & 7 (a bset on memory takes it mod 8)
     bra.s   6f
-5:  lea     0xFF8650,%a0
-    bset    %d6,(%a0,%d4.w)
+5:  bset    %d6,(%a0,%d4.w)
 6:  move.b  %d0,(%a3)+
     move.b  %d1,(%a3)+
     move.b  %d2,(%a3)+
@@ -1116,12 +1157,17 @@ seq_writes:
     move.l  %a3,YMQ_P
     bsr.w   ym_flush
     movea.l YMQ_P,%a3
-7:  addq.l  #1,0xFF83EC
-    dbf     %d3,4b
+7:  dbf     %d3,4b
+    moveq   #1,%d6
+    add.w   (%sp)+,%d6
+    add.l   %d6,0xFF83EC            | one count a write
     move.l  %a3,YMQ_P
-    movem.l (%sp)+,%d4/%d6/%a0/%a3
+    movem.l (%sp)+,%d4/%d6/%a0/%a2-%a3
     jmp     0x11C92C
-8:  movem.l %d3-%d5/%a0,-(%sp)      | key on: the original's
+10: subq.b  #1,%d6
+    beq.s   11b                     | $29: an ordinary register
+    bcc.s   6b                      | $2A, $2B: not cached
+8:  movem.l %d3-%d5/%a0,-(%sp)      | $28, key on: the original's
     tst.w   %d5
     bne.s   9f
     jsr     0x11C990

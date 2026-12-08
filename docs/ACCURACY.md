@@ -1619,7 +1619,9 @@ They stay as they are; each note says why.
   save, the cache routine and the write queue (~460 cycles a write), and the queue's flush checked for a full ring on
   each one. Both are one loop each now (`speed.s` `seq_writes`, `ym_flush`): the longest updates of the walks went
   from ~440-490 lines to ~340-370 (stage 1, stage 2). The held-frame counts barely moved (stage 1 228 -> 280, stage 2
-  302 -> 271): the runs diverge after ~200 updates, and before that the new build is never slower.
+  302 -> 271): the runs diverge after ~200 updates, and before that the new build is never slower. The restore's sends now go straight into the buffer from `scan_fast` (a lowest-bit
+  table instead of a bit loop) and `seq_writes` lost its per-write count and table loads: restore-heavy updates ~231
+  -> ~205 and ~242 -> ~215 lines, a voice load ~286 -> ~275.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never
