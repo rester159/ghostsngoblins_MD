@@ -1347,3 +1347,97 @@ obj_pass2:
     move.w  %d0,0xFF9004
     movem.l (%sp)+,%d0-%a4
     rts
+
+| $106D10 (`jmp obj_pass3`): stages 3-6's copy of $9B52, with kinds 1 (type
+| 3: $106276) and 5 ($106A66, its 4-update phase) as well. The kind 0 slots
+| of type 2-3 waiting off the screen take obj_pass1's inline test; the rest
+| run the original's body (copied; $106DFC, the 16th-update call, is called
+| as before). $FFCE05 and d0-d3 as in obj_pass1.
+    .global obj_pass3
+obj_pass3:
+    movem.l %d4-%d7/%a0/%a3-%a6,-(%sp)
+    cmpi.w  #2,0xFFCD78
+    beq.w   9f
+    lea     0xFFCE00,%a3
+    move.w  0xFF9100,(%a3)
+    move.w  0xFF9102,2(%a3)
+    move.b  0xFFA206,4(%a3)
+    move.b  0xFFC328,22(%a3)
+    move.l  0xFF9000,%d0
+    lsr.l   #8,%d0
+    move.w  %d0,6(%a3)
+    move.w  0xFF9004,8(%a3)
+    lea     0xFFE000,%a4
+    lea     0xFFB400,%a5
+    lea     0xFF9500,%a6
+    moveq   #29,%d7
+1:  tst.b   4(%a4)
+    beq.s   8f
+    tst.b   10(%a4)
+    bne.s   20f
+    move.b  4(%a3),%d0
+    add.b   %d7,%d0
+    andi.b  #15,%d0
+    beq.w   30f
+    move.b  6(%a4),%d0
+    subq.b  #2,%d0
+    cmpi.b  #1,%d0
+    bhi.w   30f
+    cmpi.b  #1,7(%a4)
+    bne.w   30f
+    cmpi.b  #1,8(%a4)
+    bne.w   30f
+    move.w  (%a4),%d0               | $C2318
+    sub.w   (%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   8f
+    move.w  2(%a4),%d0
+    sub.w   2(%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   8f
+    addq.b  #1,8(%a4)
+8:  adda.w  #48,%a4
+    dbf     %d7,1b
+    move.b  #1,5(%a3)
+9:  movem.l (%sp)+,%d4-%d7/%a0/%a3-%a6
+    rts
+20: bsr.w   50f                     | $FFCE05
+    cmpi.b  #5,10(%a4)
+    beq.s   40f
+    cmpi.b  #1,10(%a4)
+    bne.s   21f
+    cmpi.b  #3,6(%a4)
+    bne.s   21f
+    move.w  %d7,%d0                 | $106DC4
+    add.b   4(%a3),%d0
+    andi.w  #15,%d0
+    bne.s   22f
+    jsr     0x106DFC
+22: jsr     0x106276
+    bra.s   8b
+21: jmp     0x106E26                | the original's fault
+40: move.w  %d7,%d0                 | $106DDA
+    add.b   4(%a3),%d0
+    andi.w  #3,%d0
+    bne.s   41f
+    jsr     0x106DFC
+41: jsr     0x106A66
+    bra.s   8b
+30: bsr.s   50f                     | $106D88
+    move.w  %d7,%d0
+    add.b   4(%a3),%d0
+    andi.w  #15,%d0
+    bne.s   31f
+    jsr     0x106DFC
+31: cmpi.b  #2,6(%a4)
+    bcc.s   32f
+    jsr     0xC2E8E
+    bra.w   8b
+32: jsr     0xC2182
+    bra.w   8b
+50: move.w  %d7,%d0
+    addq.w  #1,%d0
+    move.b  %d0,5(%a3)
+    rts
