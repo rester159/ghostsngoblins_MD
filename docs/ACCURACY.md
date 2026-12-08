@@ -1622,6 +1622,11 @@ They stay as they are; each note says why.
   302 -> 271): the runs diverge after ~200 updates, and before that the new build is never slower. The restore's sends now go straight into the buffer from `scan_fast` (a lowest-bit
   table instead of a bit loop) and `seq_writes` lost its per-write count and table loads: restore-heavy updates ~231
   -> ~205 and ~242 -> ~215 lines, a voice load ~286 -> ~275.
+  Then the two passes over the 30 `$FFE000` objects (`$9B52`, `$9D66`; `speed.s` `obj_pass1`/`obj_pass2`): all 30 are
+  live in stage 2, most waiting off the screen, and each went through its handler's chain of compares to a 64 px
+  view test. That test is inline now (~7 estimated lines a stage 2 update). The stage 2 walks: frames held with the
+  camera moving 337 of 1,195 (28%) -> 107 of 1,221 (9%); update median 241-242 -> 237-239 lines, p90 266-269 ->
+  257-260.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never

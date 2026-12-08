@@ -1176,3 +1176,174 @@ seq_writes:
 9:  jsr     0x11C9DC
     movem.l (%sp)+,%d3-%d5/%a0
     bra.s   6b
+
+| ---------------------------------------------------------------------------
+| Stages 2-6: the two 30-slot passes over the $FFE000 objects (in stage 2 all
+| 30 are live, and most of them wait off the screen: state 1, step 1, the
+| handler only testing whether they have come within 64 px of the view).
+| $9B52 (`jmp obj_pass1`): each slot with no kind (+10) and type 2 or 3 went
+| through $C2182's chain of compares to $C2214 and the test at $C2318; that
+| case is done here, the step set to 2 when it is on the screen, as there.
+| Every other slot runs the original's body (copied below, the same calls
+| with the same registers). The slot number + 1 the original kept in
+| $FFCE05 is stored before every call and, after the loop, set to 1 (its
+| last value) as before. d0-d3 come back as the last slot left them, which
+| may differ from the original's; nothing after the pass reads them.
+    .global obj_pass1, obj_pass2
+obj_pass1:
+    movem.l %d4-%d7/%a0/%a3-%a6,-(%sp)
+    cmpi.w  #2,0xFFCD78
+    beq.w   9f
+    lea     0xFFCE00,%a3
+    move.w  0xFF9100,(%a3)
+    move.w  0xFF9102,2(%a3)
+    move.b  0xFFA206,4(%a3)
+    move.b  0xFFC328,22(%a3)
+    move.l  0xFF9000,%d0
+    lsr.l   #8,%d0
+    move.w  %d0,6(%a3)
+    move.w  0xFF9004,8(%a3)
+    lea     0xFFE000,%a4
+    lea     0xFFB400,%a5
+    lea     0xFF9500,%a6
+    moveq   #29,%d7
+1:  tst.b   4(%a4)
+    beq.s   8f
+    tst.b   10(%a4)
+    bne.s   20f
+    move.b  4(%a3),%d0
+    add.b   %d7,%d0
+    andi.b  #15,%d0
+    beq.s   30f                     | the slot's 16th update: the original's
+    move.b  6(%a4),%d0
+    subq.b  #2,%d0
+    cmpi.b  #1,%d0
+    bhi.s   30f                     | type 0, 1 or over 3
+    cmpi.b  #1,7(%a4)
+    bne.s   30f
+    cmpi.b  #1,8(%a4)
+    bne.s   30f
+    move.w  (%a4),%d0               | $C2318: within 64 px of the view?
+    sub.w   (%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   8f
+    move.w  2(%a4),%d0
+    sub.w   2(%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   8f
+    addq.b  #1,8(%a4)
+8:  adda.w  #48,%a4
+    dbf     %d7,1b
+    move.b  #1,5(%a3)
+9:  movem.l (%sp)+,%d4-%d7/%a0/%a3-%a6
+    rts
+20: cmpi.b  #4,10(%a4)
+    beq.s   8b
+    cmpi.b  #3,10(%a4)
+    beq.s   8b
+21: move.w  %d7,%d0
+    addq.w  #1,%d0
+    move.b  %d0,5(%a3)
+    jmp     0x9C2C                  | the original's fault
+30: move.w  %d7,%d0                 | $9BAE-$9C1E
+    addq.w  #1,%d0
+    move.b  %d0,5(%a3)
+    move.w  %d7,%d0
+    add.b   4(%a3),%d0
+    andi.w  #15,%d0
+    bne.s   31f
+    move.w  (%a3),%d0
+    move.w  2(%a3),%d1
+    moveq   #0,%d2
+    move.b  25(%a4),%d2
+    cmpi.w  #11,%d2
+    bcc.s   21b
+    lsl.w   #3,%d2
+    move.l  %a3,-(%sp)
+    lea     0x4E23C,%a3
+    adda.w  %d2,%a3
+    jsr     0xBD9E
+    movea.l (%sp)+,%a3
+31: cmpi.b  #2,6(%a4)
+    bcc.s   32f
+    jsr     0xC2E8E
+    bra.s   8b
+32: jsr     0xC2182
+    bra.w   8b
+
+| $9D66 (`jmp obj_pass2`): the slots of kind 3 and 4. A kind 4 slot of type
+| 0-3 in state 1, step 1 went through $9E38's compares to the test at $9F78;
+| done here (step 2 when on the screen). Its +32 is cleared first and, if its
+| +30 is set, the scroll part after the handler ($9DDE) runs as before. Other
+| slots run the original's body, copied. All registers come back as before
+| (the original saved d0-a4).
+obj_pass2:
+    movem.l %d0-%a4,-(%sp)
+    lea     0xFFB140,%a3
+    move.w  0xFF9100,(%a3)
+    move.w  0xFF9102,2(%a3)
+    lea     0xFFE000,%a4
+    moveq   #29,%d7
+1:  tst.b   4(%a4)
+    beq.w   8f
+    move.b  10(%a4),%d0
+    subq.b  #3,%d0
+    cmpi.b  #1,%d0
+    bhi.w   8f                      | not kind 3 or 4
+    clr.l   32(%a4)
+    move.w  %d7,%d0
+    add.b   0xFFA206,%d0
+    andi.w  #15,%d0
+    beq.s   30f
+    cmpi.b  #4,10(%a4)
+    bne.s   31f                     | kind 3 ($9FA0): the original's
+    cmpi.b  #3,6(%a4)
+    bhi.s   31f
+    cmpi.b  #1,7(%a4)
+    bne.s   31f
+    cmpi.b  #1,8(%a4)
+    bne.s   31f
+    move.w  (%a4),%d0               | $9F78
+    sub.w   (%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   40f
+    move.w  2(%a4),%d0
+    sub.w   2(%a3),%d0
+    addi.w  #64,%d0
+    cmpi.w  #384,%d0
+    bhi.s   40f
+    move.b  #2,8(%a4)
+    bra.s   40f
+30: move.l  %a3,-(%sp)              | $9DB2-$9DCA
+    lea     0x27EBC,%a3
+    move.w  0xFF9100,%d0
+    move.w  0xFF9102,%d1
+    jsr     0xBD9E
+    movea.l (%sp)+,%a3
+31: cmpi.b  #3,10(%a4)              | $9DCC-$9DDE
+    beq.s   32f
+    jsr     0x9E38
+    bra.s   40f
+32: jsr     0x9FA0
+40: tst.w   30(%a4)                 | $9DDE-$9E1C
+    beq.s   8f
+    move.w  32(%a4),%d0
+    ext.l   %d0
+    add.l   %d0,0xFF9000
+    andi.l  #0xFFFFFF,0xFF9000
+    jsr     0x3892A8
+    bne.s   8f
+    move.w  34(%a4),%d0
+    ext.l   %d0
+    add.l   %d0,0xFF9400
+    andi.l  #0xFFFFFF,0xFF9400
+8:  adda.w  #48,%a4
+    dbf     %d7,1b
+    move.l  0xFF9400,%d0
+    lsr.l   #8,%d0
+    move.w  %d0,0xFF9004
+    movem.l (%sp)+,%d0-%a4
+    rts

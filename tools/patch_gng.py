@@ -678,6 +678,11 @@ def install_speed(rom, sym):
     jmp = lambda a: b'\x4e\xf9' + be32(a)
     # the sound driver's YM writes: buffered during its tick, one bus request at the end
     # ... and the sequencer's writes in one loop, the cache's common case inline
+    # stages 2-6: the two passes over the $FFE000 objects, the off-screen wait inline
+    expect(rom, 0x9B52, bytes.fromhex('48e70f9e0c79000200ffcd78'), 'object pass 1')
+    put(rom, 0x9B52, jmp(sym['obj_pass1']))
+    expect(rom, 0x9D66, bytes.fromhex('48e7fff847f900ffb140'), 'object pass 2')
+    put(rom, 0x9D66, jmp(sym['obj_pass2']))
     expect(rom, 0x11C8FC, bytes.fromhex('70001019720012197400141948e71c80'), 'sequencer write loop')
     put(rom, 0x11C8FC, jmp(sym['seq_writes']))
     expect(rom, 0x11C6E6, bytes.fromhex('40e746fc2700'), 'sound tick entry')
