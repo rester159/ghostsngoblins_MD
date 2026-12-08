@@ -1604,6 +1604,13 @@ They stay as they are; each note says why.
   lines, 42 in the longest tenth), the enemy pass (`$A3CC`, 44), `$A404` (22), `$A42C` (18), the sound tick (15),
   the plane column streamer (`$5070`, 12). Getting stage 2 under a frame means another ~10% off those; stage 1's
   50-frame walk didn't improve, so its long updates there are the same kinds.
+  Tried and dropped: the sprite table and scroll uploaded right after `$6938` (Arthur's frame) instead of after the
+  ten or so routines before them, and frames held only from line 248 on. Over six snapshots of each stage and mode,
+  `test_ab.py --vdpmem` found the same VRAM, CRAM and VSRAM, except in Firebrand's Quest, where `fb_sat`'s HUD icon was
+  then cleared by the HUD rows. The upload went up a median 12 lines after the start (at most ~20), but the walks held
+  as many frames as before (stage 1 297 -> 268, stage 2 326 -> 371 over the three walks). Most of stage 2's held
+  frames come after an update that ran past the VBlank: the next one starts in the picture. Only less work per
+  update helps there.
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never

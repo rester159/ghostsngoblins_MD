@@ -47,6 +47,8 @@ starts = []
 durs = {}
 SAVE = os.environ.get('SAVE')     # dir: RAM dumps taken just before the longest and some median updates
 snaps = {}
+import collections
+why = collections.Counter()
 info = {}
 DMAS = os.environ.get('DMAS')
 CALLS = [l.split() for l in open(rom + '.sites')] if os.environ.get('CALLS') else None
@@ -54,7 +56,7 @@ per = {}
 dmas = []
 dpos = [0]
 cam_x = lambda r: rd(r, 0xFFA200, 2)
-lin = lambda v: v - 224 if v >= 224 else v + 38
+lin = lambda v: v - 218 if v >= 0xEB else v - 224 if v >= 224 else v + 38   # $EB-$FF: lines 241-261 (the counter jumps back $EA -> $E5)
 prev_last = prev_cam = None
 for f in range(1, frames + 1):
     frame_no[0] = f
@@ -93,6 +95,13 @@ for f in range(1, frames + 1):
         ups += 1
         v = rd(r, 0xFF2BF8, 1)
         starts.append(v)
+    if prev_cam is not None and cam != prev_cam and not up:
+        if not started:
+            why['no update started'] += 1
+        else:
+            ln = lin(rd(r, 0xFF2BF8, 1))
+            why['started in the picture' if ln >= 38 else 'started late in VBlank (line %d+)' % (224 + ln // 4 * 4) if ln >= 17
+                else 'nothing new built'] += 1
     if prev_cam is not None:
         mv = cam != prev_cam
         moved += mv
@@ -100,8 +109,9 @@ for f in range(1, frames + 1):
             held += 1
             moved_held += mv
     prev_last, prev_cam = last, cam
-lin = lambda v: v - 224 if v >= 224 else v + 38
+lin = lambda v: v - 218 if v >= 0xEB else v - 224 if v >= 224 else v + 38   # $EB-$FF: lines 241-261 (the counter jumps back $EA -> $E5)
 print('(%d frames not in play)' % skipped)
+print('held while moving, why:', dict(sorted(why.items())))
 print('stage %d players %d, %d frames: %d updates, %d frames held (%d with the camera moving, of %d moving), camera x %d'
       % (stage, players, N, ups, held, moved_held, moved, cam))
 if any(starts):

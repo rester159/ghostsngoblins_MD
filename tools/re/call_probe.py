@@ -7,7 +7,7 @@ update long. Not for release.
       VBlank start, from the V counter), calls the routine, stamps again and adds the lines to the
       site's accumulator at $FF3800 + 16k (total, calls, max, this update's; longs). When the
       first site is called, each site's lines of the update before go to $FF3C00 + 4k and that
-      update's start frame (low word) to $FF3BFE. Calls of 20 lines or more: (lines, 16k, frame)
+      update's start frame (low word) to $FF3BFE. Calls of OUTLIER (env, 20) lines or more: (lines, 16k, frame, end V/H)
       in a ring at $FF3D00 (64 x 8 bytes, index $FF3CFE). The callee's returned
       condition codes and every register are kept. Lines are ~6 off near the V counter's second
       pass ($E5-$EA). SKIP=hex,... leaves calls to those targets alone: routines that return
@@ -62,7 +62,7 @@ back:
     ble.s   3f
     move.l  %d0,(%a0)
 3:  add.l   %d0,4(%a0)
-    cmpi.l  #20,%d0                 | 20 lines and more: (lines, site, frame) into a ring
+    cmpi.l  #OUTLIER,%d0            | OUTLIER (20) lines and more: (lines, site, frame, end V) into a ring
     blt.s   8f
     move.l  %a1,-(%sp)
     lea     0xFF3D00,%a1
@@ -71,6 +71,7 @@ back:
     move.w  %d0,0(%a1,%d1.w)
     move.w  24(%sp),2(%a1,%d1.w)     | the site's table entry (low word)
     move.w  0xFF7DFE,4(%a1,%d1.w)
+    move.w  0xC00008,6(%a1,%d1.w)
     addq.w  #8,0xFF3CFE
     movea.l (%sp)+,%a1
 8:
@@ -137,7 +138,7 @@ def make(src, dst, a=0x5EE, b=0x948):
     tab = ''.join('    .long %#x, %#x, %#x, %#x\n' % (pc + 2, tgt, pc + n, ACC + 16 * k)
                   for k, (pc, n, tgt) in enumerate(ss))
     with tempfile.TemporaryDirectory() as d:
-        open(d + '/p.s', 'w').write('    .set NSITES, %d\n' % len(ss) + ASM + tab)
+        open(d + '/p.s', 'w').write('    .set NSITES, %d\n    .set OUTLIER, %d\n' % (len(ss), int(os.environ.get('OUTLIER', 20))) + ASM + tab)
         subprocess.check_call(['m68k-elf-as', '-m68000', '-o', d + '/p.o', d + '/p.s'])
         subprocess.check_call(['m68k-elf-objcopy', '-O', 'binary', '-j', '.text', d + '/p.o', d + '/p.bin'])
         code = open(d + '/p.bin', 'rb').read()

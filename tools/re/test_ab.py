@@ -5,6 +5,8 @@ scratch above $FFFC00 excluded) and the VDP writes must match after every
 update. Use it to check that an optimisation changes nothing but speed.
 
 usage: test_ab.py <rom A> <rom B> <loop start hex> <loop end hex> <ram dump>... [-n iterations]
+         (start = end: an update runs from that address until it comes back to it, e.g. a stage 3-6
+          loop's `jsr $113E5E`)
          [-pa ADDR=VAL] [-pb ADDR=VAL]   poke a word into A's / B's RAM first (VAL hex, or @ADDR to
                                          copy that word of the snapshot); repeatable
          [-x START-END]                  RAM range (hex, end exclusive) left out of the comparison
@@ -17,10 +19,15 @@ usage: test_ab.py <rom A> <rom B> <loop start hex> <loop end hex> <ram dump>... 
          [--dmadata]                     compare a DMA from 68000 memory by the words it transfers
                                          instead of its source address (for builds whose patch code
                                          moved the constant data it uploads)
+         [--vdpmem]                      compare the VDP's memory (VRAM, CRAM, VSRAM) and registers after
+                                         each update instead of the order of the writes (for builds that
+                                         move an upload within the update; DMA from 68000 memory, fills
+                                         and copies are carried out, VRAM reads answered; the DMA length and source registers
+                                         are left out)
 """
 import random
 import sys
-from unicorn import Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_WRITE, UcError
+from unicorn import Uc, UC_ARCH_M68K, UC_MODE_BIG_ENDIAN, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_HOOK_CODE, UC_MEM_WRITE, UcError
 from unicorn.m68k_const import UC_M68K_REG_A7, UC_M68K_REG_SR, UC_M68K_REG_PC, UC_CPU_M68K_M68000
 
 args = sys.argv[1:]
@@ -41,6 +48,9 @@ if Z80:
 DMADATA = '--dmadata' in args
 if DMADATA:
     args.remove('--dmadata')
+VDPMEM = '--vdpmem' in args
+if VDPMEM:
+    args.remove('--vdpmem')
 for flag in ('-pa', '-pb', '-x'):
     while flag in args:
         i = args.index(flag); v = args[i + 1]; del args[i:i + 2]
@@ -61,9 +71,21 @@ class Machine:
         uc.mem_map(0xA00000, 0x20000); uc.mem_map(0xC00000, 0x10000)
         self.vdp, self.th, self.vb, self.pads, self.z80 = [], {}, [8], {}, []
         uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self.mem)
+        if START == END:
+            self.hits = 0
+            def back(uc, addr, size, _):
+                self.hits += 1
+                if self.hits > 1:
+                    uc.emu_stop()
+            uc.hook_add(UC_HOOK_CODE, back, begin=START, end=START)
 
     def mem(self, uc, kind, addr, size, value, _):
         if kind == UC_MEM_WRITE:
+            if VDPMEM and 0xC00000 <= addr < 0xC00008:
+                v = value & (0xFFFFFFFF if size == 4 else 0xFFFF)
+                for w in ((v >> 16, v & 0xFFFF) if size == 4 else (v,)):
+                    self.vm_word(uc, addr & ~3, w)
+                return
             if DMADATA and addr in (0xC00004, 0xC00006):
                 v = value & (0xFFFFFFFF if size == 4 else 0xFFFF)
                 for w in ((v >> 16, v & 0xFFFF) if size == 4 else (v,)):
@@ -76,6 +98,12 @@ class Machine:
             if Z80 and 0xA01200 <= addr < 0xA01500:
                 self.z80.append(value & 0xFF)
             return
+        if VDPMEM and addr == 0xC00000 and hasattr(self, 'vram'):
+            self.vpend = None               # a VRAM read (code 0): the word at the address
+            a = self.vaddr & 0xFFFE
+            uc.mem_write(0xC00000, bytes(self.vram[a:a + 2]) if self.vcode & 0xF == 0 else b'\0\0')
+            self.vaddr = (self.vaddr + self.vr[0xF]) & 0xFFFF
+            return
         if Z80 and addr == 0xA01001:
             uc.mem_write(0xA01001, bytes(uc.mem_read(0xA01000, 1)))
         if 0xC00004 <= addr < 0xC00008:
@@ -85,6 +113,66 @@ class Machine:
         elif addr in (0xA10003, 0xA10005):
             hi, lo = self.pads.get(addr, (0x7F, 0x33))
             uc.mem_write(addr, bytes([hi if self.th.get(addr, 0x40) else lo]))
+
+    def vm_word(self, uc, port, w):
+        """--vdpmem: one word to the data ($C00000) or control ($C00004) port."""
+        if not hasattr(self, 'vram'):
+            self.vram, self.cram, self.vsram = bytearray(0x10000), bytearray(128), bytearray(80)
+            self.vr, self.vpend, self.vcode, self.vaddr, self.vfill = [0] * 24, None, 0, 0, False
+            self.vr[1], self.vr[0xF] = 0x74, 2          # display and DMA on, word steps (as the stage loops leave them)
+        r = self.vr
+        if port == 0xC00000:
+            self.vpend = None
+            if self.vfill:
+                self.vfill = False
+                self.vput(w)
+                n = (r[0x14] << 8 | r[0x13]) or 0x10000
+                for _ in range(n):
+                    self.vram[(self.vaddr ^ 1) & 0xFFFF] = w >> 8
+                    self.vaddr = (self.vaddr + r[0xF]) & 0xFFFF
+                return
+            self.vput(w)
+            return
+        if self.vpend is None and (w & 0xC000) == 0x8000:
+            if (w >> 8) & 0x1F < 24:
+                r[(w >> 8) & 0x1F] = w & 0xFF
+            return
+        if self.vpend is None:
+            self.vpend = w
+            self.vcode, self.vaddr = (self.vcode & 0x3C) | w >> 14, (self.vaddr & 0xC000) | (w & 0x3FFF)
+            return
+        first, self.vpend = self.vpend, None
+        self.vcode = (first >> 14) | ((w >> 2) & 0x3C)
+        self.vaddr = (first & 0x3FFF) | ((w & 3) << 14)
+        if not (self.vcode & 0x20 and r[1] & 0x10):
+            return
+        mode = r[0x17] >> 6
+        n = (r[0x14] << 8 | r[0x13]) or 0x10000
+        if mode < 2:
+            src = ((r[0x17] & 0x7F) << 17 | r[0x16] << 9 | r[0x15] << 1)
+            for i in range(n):
+                self.vput(int.from_bytes(uc.mem_read((src + 2 * i) & 0xFFFFFF, 2), 'big'))
+        elif mode == 2:
+            self.vfill = True
+        else:
+            src = r[0x16] << 8 | r[0x15]
+            for i in range(n):
+                self.vram[self.vaddr] = self.vram[(src + i) & 0xFFFF]
+                self.vaddr = (self.vaddr + r[0xF]) & 0xFFFF
+
+    def vput(self, w):
+        c, a = self.vcode & 0xF, self.vaddr
+        if c == 1:
+            self.vram[a & 0xFFFE], self.vram[(a & 0xFFFE) + 1] = w >> 8, w & 0xFF
+        elif c == 3:
+            self.cram[a & 0x7E], self.cram[(a & 0x7E) + 1] = w >> 8, w & 0xFF
+        elif c == 5 and (a & 0x7E) < 80:
+            self.vsram[a & 0x7E], self.vsram[(a & 0x7E) + 1] = w >> 8, w & 0xFF
+        self.vaddr = (a + self.vr[0xF]) & 0xFFFF
+
+    def vstate(self):
+        # the DMA length and source registers ($13-$17) left out: every DMA sets them
+        return (bytes(self.vram), bytes(self.cram), bytes(self.vsram), tuple(self.vr[:0x13])) if hasattr(self, 'vram') else None
 
     def ctrl_word(self, uc, addr, w):
         """--dmadata: one control-port word; DMA source registers ($95-$97) are kept back and a
@@ -120,7 +208,8 @@ class Machine:
             uc.mem_write(0xFF7DFC, ((c + 1) & 0xFFFFFFFF).to_bytes(4, 'big'))
         uc.reg_write(UC_M68K_REG_SR, 0x2700); uc.reg_write(UC_M68K_REG_A7, 0xFFFE00)
         try:
-            uc.emu_start(START, END, count=20_000_000)
+            self.hits = 0
+            uc.emu_start(START, END if START != END else 0xFFFFFE, count=20_000_000)
         except UcError as e:
             return 'stopped %s at %X' % (e, uc.reg_read(UC_M68K_REG_PC))
         return None
@@ -163,7 +252,18 @@ for path in args[4:]:
             result = 'DIFFERENT at update %d: YM ring bytes %d/%d' % (it, len(a.z80), len(b.z80))
             bad += 1
             break
-        if a.state() != b.state() or (a.vdp != b.vdp and not NOVDP):
+        if VDPMEM and a.vstate() != b.vstate():
+            va, vb = a.vstate(), b.vstate()
+            what = [n for n, x, y in zip(('VRAM', 'CRAM', 'VSRAM', 'registers'), va or (None,) * 4, vb or (None,) * 4) if x != y]
+            if va and vb and va[0] != vb[0]:
+                d = [i for i in range(0x10000) if va[0][i] != vb[0][i]]
+                what.append('VRAM %X-%X (%d bytes)' % (d[0], d[-1], len(d)))
+            if va and vb and va[3] != vb[3]:
+                what.append(' '.join('$%X %02X/%02X' % (i, x, y) for i, (x, y) in enumerate(zip(va[3], vb[3])) if x != y))
+            result = 'DIFFERENT at update %d: VDP %s' % (it, ', '.join(what))
+            bad += 1
+            break
+        if a.state() != b.state() or (a.vdp != b.vdp and not NOVDP and not VDPMEM):
             diff = [i for i, (x, y) in enumerate(zip(a.state(), b.state())) if x != y]
             result = 'DIFFERENT at update %d: RAM %s, VDP writes %s' % (
                 it, ' '.join('%X' % (0xFF0000 + i) for i in diff[:8]), 'same' if a.vdp == b.vdp else 'differ')
