@@ -1630,6 +1630,10 @@ They stay as they are; each note says why.
   Stage 3's copy of the first pass (`$106D10`, `obj_pass3`) the same way: stage 3's walks (jumps every 50 and 70
   frames) held 584 moving frames of 1,307 instead of 640 of 1,298. Walks of the other stages (1,200 frames, jumps every
   60): stage 1 118 of 984 held, stage 3 322 of 667, stage 4 3 of 111, stage 5 27 of 449, stage 6 150 of 227.
+  Then `ch6_req` (a sample's channel 6 restore requests at once), a tighter `scan_fast` entry loop and the enemy
+  passes' slot heads: stage 3's walks 522 of 1,320 held, stage 6's 329 of 455 (was 337 of 449). Stage 6's enemy pass
+  is still ~112 lines an update on the console, spread over handlers that already have their fast paths (the
+  dragon's nodes, the skulls, the type-5 copies, ~10 lines of the slot loop itself).
 
 - **V0.7.3 reports** (metalcandyman, itch.io, 1P, Genesis Plus GX, both loops; 12 screenshots):
   1. Fixed 109. Loop 2: before Astaroth the whole screen shows garbage for a moment, then Arthur is stuck, Astaroth never

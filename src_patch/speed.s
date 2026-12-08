@@ -71,23 +71,20 @@ op12_top:
 op12_live:
     move.w  %d7,%d0
     addq.w  #1,%d0
-    move.b  %d0,7(%a3)
-    moveq   #0,%d0
-    move.b  10(%a4),%d0
-    cmpi.w  #18,%d0
-    bcc.s   8f
+    move.b  %d0,7(%a3)              | (d0 is the slot + 1 until the touch test)
     moveq   #0,%d4
-    move.b  1f(%pc,%d0.w),%d4
+    move.b  10(%a4),%d4
+    cmpi.w  #18,%d4
+    bcc.s   8f
+    move.b  1f(%pc,%d4.w),%d4       | 8 * the stub's number
     bmi.s   8f
-    moveq   #0,%d0                  | $114C90
-    move.b  7(%a3),%d0
-    add.b   6(%a3),%d0
+    add.b   6(%a3),%d0              | $114C90 (the slot + 1 is the byte at 7(a3))
     andi.w  #3,%d0
     beq.w   5f
-4:  lsl.w   #3,%d4
-    jmp     2f(%pc,%d4.w)
-8:  jmp     0x69F4                  | the fault (type out of range)
-1:  .byte   0x06, 0x03, 0x0D, 0x05, 0x0C, 0x04, 0xFF, 0x08, 0x07, 0xFF, 0x09, 0x00, 0xFF, 0xFF, 0x0E, 0xFF, 0x01, 0x02
+4:  jmp     2f(%pc,%d4.w)
+8:  move.b  10(%a4),%d0             | the type, as the original had it in d0
+    jmp     0x69F4                  | the fault (type out of range)
+1:  .byte   0x30, 0x18, 0x68, 0x28, 0x60, 0x20, 0xFF, 0x40, 0x38, 0xFF, 0x48, 0x00, 0xFF, 0xFF, 0x70, 0xFF, 0x08, 0x10
     .macro  op12s k, at             | 8 bytes each (jmp kept absolute long)
     moveq   #\k,%d4
     .word   0x4EF9
@@ -108,7 +105,8 @@ op12_live:
     op12s 12, 0x6F4E
     op12s 13, 0x6FA4
     op12s 14, 0x6F44
-5:  move.w  (%a3),%d0               | $114CA6: the touch test
+5:  lsr.w   #3,%d4                  | the stub's number, as the original had it
+    move.w  (%a3),%d0               | $114CA6: the touch test
     move.w  2(%a3),%d1
     moveq   #0,%d2
     move.b  25(%a4),%d2
@@ -120,6 +118,7 @@ op12_live:
     adda.w  %d2,%a3
     jsr     0xBD9E
     movea.l (%sp)+,%a3
+    lsl.w   #3,%d4
     bra.w   4b
 9:  jmp     0x6C96                  | the fault (size class out of range)
 op12_hit:
@@ -243,18 +242,15 @@ op36_live:
     cmpi.w  #18,%d4
     bhi.s   8f
     add.w   %d4,%d4
-    move.w  1f(%pc,%d4.w),%d4
+    move.w  1f(%pc,%d4.w),%d4       | 16 * the stub's number
     bmi.s   8f
-    moveq   #0,%d0                  | $114D06
-    move.b  7(%a3),%d0
-    add.b   6(%a3),%d0
+    add.b   6(%a3),%d0              | $114D06 (d0, the slot + 1, is the byte at 7(a3))
     andi.w  #3,%d0
     beq.w   5f
-4:  lsl.w   #4,%d4
-    jmp     2f(%pc,%d4.w)
+4:  jmp     2f(%pc,%d4.w)
 8:  moveq   #17,%d4                 | $114C10: the fault
     jmp     0x10587A
-1:  .word   6, 3, 13, 5, 12, 4, 16, 8, 7, 15, 9, 0, 11, 17, 14, -1, 1, 2, 10
+1:  .word   6*16, 3*16, 13*16, 5*16, 12*16, 4*16, 16*16, 8*16, 7*16, 15*16, 9*16, 0, 11*16, 17*16, 14*16, -1, 1*16, 2*16, 10*16
     .macro  op36s k, at             | 16 bytes each
     moveq   #4*\k,%d4
     lsr.w   #2,%d4
@@ -280,7 +276,8 @@ op36_live:
     op36s 15, 0x105C58
     op36s 16, 0x105C6C
     op36s 17, 0x105C62
-5:  move.w  (%a3),%d0               | $114D1C: the touch test
+5:  lsr.w   #4,%d4                  | the stub's number, as the original had it
+    move.w  (%a3),%d0               | $114D1C: the touch test
     move.w  2(%a3),%d1
     moveq   #0,%d2
     move.b  25(%a4),%d2
@@ -292,6 +289,7 @@ op36_live:
     adda.w  %d2,%a3
     jsr     0xBD9E
     movea.l (%sp)+,%a3
+    lsl.w   #4,%d4
     bra.w   4b
 9:  jmp     0x10587A                | the fault (size class out of range)
 op36_hit:
@@ -855,14 +853,14 @@ scan_fast:
     andi.w  #0xFF,%d4               | in the tick: each set bit, lowest first, straight
     move.w  %d6,%d2                 | into the buffer
     lsl.w   #3,%d2
-65: moveq   #0,%d5
-    move.b  lowbit(%pc,%d4.w),%d5
+    move.w  %d6,%d3                 | the part, (byte * 8 + bit) >> 8 (d3, the valid
+    lsr.w   #5,%d3                  | bits, is loaded again for the next byte)
+    moveq   #0,%d5
+65: move.b  lowbit(%pc,%d4.w),%d5
     bclr    %d5,%d4
     move.w  %d2,%d1
     or.w    %d5,%d1                 | the register: byte * 8 + bit
-    move.w  %d1,%d0
-    lsr.w   #8,%d0
-    move.b  %d0,(%a0)+
+    move.b  %d3,(%a0)+
     move.b  %d1,(%a0)+
     move.b  (%a2,%d1.w),(%a0)+
     cmpa.l  #YMQ_END,%a0
@@ -1440,4 +1438,21 @@ obj_pass3:
 50: move.w  %d7,%d0
     addq.w  #1,%d0
     move.b  %d0,5(%a3)
+    rts
+
+| ---------------------------------------------------------------------------
+| $11CA40 (`jmp ch6_req`; from $11C882, a sample's start): channel 6's
+| restore requests. The original set them one `bset` at a time over its 28
+| registers ($132-$19E every 4th, then $1A2/$1A6/$1B2/$1B6) and set $FF869D;
+| that is bits 2 and 6 of request bytes $26-$34 and $36. The same bytes ORed
+| at once; no register changes (the original restored d0-d2/a0).
+    .global ch6_req
+ch6_req:
+    ori.l   #0x44444444,0xFF8676
+    ori.l   #0x44444444,0xFF867A
+    ori.l   #0x44444444,0xFF867E
+    ori.w   #0x4444,0xFF8682
+    ori.b   #0x44,0xFF8684
+    ori.b   #0x44,0xFF8686
+    move.b  #1,0xFF869D
     rts
